@@ -539,6 +539,7 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
       </div>
 
       ${renderStoreDwellInfo(s.id)}
+      <div class="mt8"><button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="openStoreProduct(${idx})">📦 商品登録</button></div>
       <div class="row2 mt10 storeDwellActionRow">
         ${renderTodayToggleButton(idx, s.today)}
         ${renderStoreExitButton(idx, s.id)}
@@ -624,6 +625,7 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
       </div>
 
       ${renderStoreDwellInfo(s.id)}
+      <div class="mt8"><button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="openStoreProduct(${idx})">📦 商品登録</button></div>
       <div class="row2 mt10 storeDwellActionRow">
         ${renderTodayToggleButton(idx, s.today)}
         ${renderStoreExitButton(idx, s.id)}
@@ -1657,3 +1659,5 @@ window.addEventListener("load", () => {
     if (e.target === el) closeHelp();
   });
 });
+
+function openStoreProduct(i){const s=stores[i];if(s)location.href="./inventory.html?storeId="+encodeURIComponent(s.id);}
