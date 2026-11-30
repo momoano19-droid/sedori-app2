@@ -194,6 +194,7 @@ function ensureLogId() {
 
 function normalizeLog(log) {
   return {
+    ...(log?.purchaseEstimate && typeof log.purchaseEstimate === "object" ? {purchaseEstimate: log.purchaseEstimate} : {}),
     id: String(log?.id || ensureLogId()),
     storeId: String(log?.storeId || ""),
     type: String(log?.type || ""),

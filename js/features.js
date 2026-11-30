@@ -2199,6 +2199,11 @@ function itemsPlus(i) {
 
     addLog(s.id, "success", 1);
     addLog(s.id, "items", n);
+    const purchaseId = typeof ensureId === "function" ? ensureId() : `purchase_${Date.now()}`;
+    if (result.estimate) {
+      const itemLog = logs[logs.length - 1];
+      itemLog.purchaseEstimate = { ...result.estimate, purchaseId, qty: n, visitId: purchaseDwellLink?.id || "", categoryMap: {...catMap} };
+    }
 
     keys.forEach(cat => {
       const addQty = clampNonNeg(catMap[cat] || 0);
@@ -2214,7 +2219,7 @@ function itemsPlus(i) {
     }
 
     attachPurchaseToDwell(purchaseDwellLink, s.id, {
-      id: typeof ensureId === "function" ? ensureId() : `purchase_${Date.now()}`,
+      id: purchaseId,
       recordedAt: purchaseRecordedAt, qty: n, profit, categoryMap: { ...catMap }
     });
 
@@ -2636,7 +2641,7 @@ function ensureQtyCategoryModal() {
           <label>予定手数料率（%）<input class="qtyManualInput" id="qtyEstimateRate" type="number" min="0" max="100" step="0.1" value="10"></label>
           <label>予定送料・梱包費合計（円）<input class="qtyManualInput" id="qtyEstimateShipping" type="number" min="0" step="1" inputmode="numeric"></label>
           <button type="button" class="qtyManualBtn" onclick="applyQtyEstimate()">見込み利益を計算・反映</button>
-          <small>計算補助です。現段階では利益のみ保存します。赤字は従来の個数＋では登録できません。</small>
+          <small>計算欄を開いたままOKを押すと金額も保存します。閉じると従来の利益のみの記録になります。赤字は現在登録できません。</small>
         </div>
       </details>
 
@@ -2766,14 +2771,20 @@ function setQuickProfit(amount) {
   updateProfitView();
 }
 
-function applyQtyEstimate() {
+function readQtyEstimate() {
   const fields = ["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateRate", "qtyEstimateShipping"].map(id => document.getElementById(id));
   if (fields.some(f => !f || f.value.trim() === "" || !f.checkValidity())) { alert("すべての金額と手数料率を正しく入力してください。送料がない場合は0を入力してください。"); return; }
   const [cost, price, rate, shipping] = fields.map(f => Number(f.value));
   if (![cost,price,shipping].every(Number.isSafeInteger) || !Number.isFinite(rate)) { alert("金額が正しくありません。"); return; }
   const profit = price - cost - Math.floor(price * rate / 100) - shipping;
   if (!Number.isSafeInteger(profit) || profit < 0) { alert("赤字の見込み利益は現在の個数＋には反映できません。"); return; }
-  document.getElementById("qtyProfitInput").value = String(profit);
+  return {cost, price, rate, shipping, fee: Math.floor(price * rate / 100), profit};
+}
+
+function applyQtyEstimate() {
+  const estimate = readQtyEstimate();
+  if (!estimate) return;
+  document.getElementById("qtyProfitInput").value = String(estimate.profit);
   syncProfitInput();
 }
 
@@ -2957,7 +2968,18 @@ function confirmQtyCategoryModal() {
     return;
   }
 
+  let estimate = null;
+  const panel = document.getElementById("qtyEstimatePanel");
+  if (!panel.hidden && panel.open) {
+    estimate = readQtyEstimate();
+    if (!estimate) return;
+    if (estimate.profit !== qtyCategoryProfit) {
+      alert("計算結果を利益欄に反映してからOKを押してください。");
+      return;
+    }
+  }
   closeQtyCategoryModal({
+    estimate,
     qty: qtyCategoryCurrentQty,
     categoryMap: resultMap,
     profit: clampNonNeg(qtyCategoryProfit || 0)
