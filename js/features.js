@@ -2591,6 +2591,7 @@ function ensureQtyCategoryModal() {
       <div class="qtyCategoryTitle">個数・カテゴリ・利益を入力</div>
       <div class="qtyCategorySub">合計個数、カテゴリごとの個数、利益をまとめて入力できます</div>
 
+      <button type="button" id="qtyBatchOpen" class="primaryBtn" style="width:100%;margin:10px 0" onclick="openBatchDraft()">複数商品の個別入力（試用）</button>
       <div class="qtyCategorySectionTitle">合計個数を選択</div>
       <div class="qtyQuickButtons">
         <button type="button" class="qtyQuickBtn" data-qty="1" onclick="selectQuickQty(1)">1</button>
@@ -2722,6 +2723,7 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   const profitInput = document.getElementById("qtyProfitInput");
 
   const estimatePanel = document.getElementById("qtyEstimatePanel");
+  document.getElementById("qtyBatchOpen").hidden = !allowEstimate;
   estimatePanel.hidden = !allowEstimate;
   estimatePanel.open = false;
   for (const id of ["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateShipping"]) document.getElementById(id).value = "";
@@ -3180,4 +3182,26 @@ function saveProfitEditModal() {
   saveAll();
   render();
   closeProfitEditModal();
+}
+
+// STEP 2-C4-A: isolated draft, no writes to existing records.
+function batchDraftTotals(rows) {
+  const total={cost:0,price:0,fee:0,shipping:0,profit:0};
+  for(const row of rows){
+    const {cost,price,rate,shipping}=row;
+    if(![cost,price,shipping].every(v=>Number.isSafeInteger(v)&&v>=0)||!Number.isFinite(rate)||rate<0||rate>100)return null;
+    const fee=Math.floor(price*rate/100),profit=price-cost-fee-shipping;
+    for(const [k,v] of Object.entries({cost,price,fee,shipping,profit}))total[k]+=v;
+  }
+  return Object.values(total).every(Number.isSafeInteger)?total:null;
+}
+function openBatchDraft(){
+  if(document.getElementById('batchDraftModal'))return;
+  const modal=document.createElement('div');modal.id='batchDraftModal';modal.className='qtyCategoryModal show';modal.style.zIndex='99999';
+  modal.innerHTML=`<div class="qtyCategoryCard"><div class="qtyCategoryTitle">まとめ仕入れ（入力テスト）</div><p>この段階では入力と計算のみ。仕入れ記録には保存しません。</p><div data-rows></div><button type="button" class="primaryBtn" data-add>＋ 商品を追加</button><div data-total style="padding:12px 0;white-space:pre-line"></div><button type="button" class="ghostBtn" data-close>閉じる（入力を破棄）</button></div>`;
+  document.body.append(modal);const wrap=modal.querySelector('[data-rows]'),out=modal.querySelector('[data-total]');let pending=0;
+  function update(){const rows=[...wrap.children].map(el=>Object.fromEntries(['cost','price','rate','shipping'].map(k=>{const f=el.querySelector('[data-field='+k+']');return [k,f.value.trim()!==''&&f.checkValidity()?Number(f.value):NaN];})));const t=batchDraftTotals(rows);[...wrap.children].forEach((el,i)=>{const r=batchDraftTotals([rows[i]]);el.querySelector('[data-profit]').textContent=r?'見込み利益：'+r.profit.toLocaleString()+'円':'金額を入力してください';el.querySelector('[data-number]').textContent='商品 '+(i+1);});out.textContent=t?`仕入れ合計：${t.cost.toLocaleString()}円\n販売予定総額：${t.price.toLocaleString()}円\n予定手数料：${t.fee.toLocaleString()}円\n予定送料：${t.shipping.toLocaleString()}円\n見込み利益合計：${t.profit.toLocaleString()}円\n利益率：${t.price?(100*t.profit/t.price).toFixed(1)+'%':'—'}`:'全商品の金額を入力してください';modal.querySelector('[data-add]').disabled=wrap.children.length>=20;}
+  function add(){if(wrap.children.length>=20)return;const el=document.createElement('section');el.style.cssText='border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:10px 0;min-width:0';el.innerHTML=`<strong data-number></strong><button type="button" data-remove style="float:right">商品を削除</button><label style="display:block">カテゴリ<input class="qtyManualInput" data-category list="batchDraftCategories" placeholder="カテゴリを入力"></label>${[['cost','仕入れ金額（円）',''],['price','販売予定価格（円）',''],['rate','手数料率（%）','10'],['shipping','送料・梱包費（円）','0']].map(([k,l,v])=>`<label style="display:block;margin:8px 0">${l}<input class="qtyManualInput" style="width:100%;box-sizing:border-box" data-field="${k}" type="number" min="0" ${k==='rate'?'max="100" step="0.1"':'step="1"'} value="${v}" inputmode="decimal"></label>`).join('')}<strong data-profit></strong><p>商品写真（任意） <span data-count>0 / 2枚</span></p><input type="file" accept="image/*" multiple style="max-width:100%" data-photo><div data-preview style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>`;wrap.append(el);let photos=[],busy=false;const input=el.querySelector('[data-photo]');function preview(){input.disabled=busy||photos.length>=2;el.querySelector('[data-count]').textContent=photos.length+' / 2枚';const dest=el.querySelector('[data-preview]');dest.replaceChildren();photos.forEach((src,i)=>{const d=document.createElement('div'),im=document.createElement('img'),b=document.createElement('button');im.src=src;im.style.cssText='width:100%;height:100px;object-fit:contain';b.type='button';b.textContent='削除';b.disabled=busy;b.onclick=()=>{photos.splice(i,1);preview();};d.append(im,b);dest.append(d);});}input.onchange=async()=>{const files=[...input.files];input.value='';if(busy||!files.length)return;if(files.length>2-photos.length){alert('最大2枚です');return;}busy=true;pending++;preview();try{const images=[];for(const f of files){const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();const scale=Math.min(1,1000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);images.push(c.toDataURL('image/jpeg',.8));}finally{URL.revokeObjectURL(url);}}photos.push(...images);}catch{alert('写真を読み込めませんでした');}finally{busy=false;pending--;preview();}};el.querySelector('[data-remove]').onclick=()=>{if(busy||wrap.children.length<=2)return;el.remove();update();};el.addEventListener('input',update);update();}
+  const list=document.createElement('datalist');list.id='batchDraftCategories';for(const cat of getCategoryHistory()){const opt=document.createElement('option');opt.value=cat;list.append(opt);}modal.append(list);
+  modal.querySelector('[data-add]').onclick=add;modal.querySelector('[data-close]').onclick=()=>{if(pending)return;if(confirm('入力内容を破棄して閉じますか？'))modal.remove();};add();add();
 }
