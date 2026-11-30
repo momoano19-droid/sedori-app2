@@ -2679,6 +2679,25 @@ function formatReportActivityTime(minutes) {
   return h ? `${h}時間${rest}分` : `${rest}分`;
 }
 
+// 金額入力済みの仕入れログのみを集計。旧記録は未記録として区別。
+function dailyPurchaseAmounts(logs, day, storeId) {
+  const result={cost:0,price:0,profit:0,known:0,missing:0};
+  const seen=new Set();
+  for(const l of logs){
+    if(ymd(l.date)!==day || l.type!=="items" || Number(l.delta)<=0 || (storeId!==undefined && String(l.storeId)!==String(storeId))) continue;
+    const e=l.purchaseEstimate;
+    if(!e || ![e.cost,e.price,e.profit].every(v=>typeof v==='number' && Number.isFinite(v)) || e.cost<0 || e.price<0){result.missing+=Number(l.delta);continue;}
+    if(e.purchaseId && seen.has(e.purchaseId))continue;
+    if(e.purchaseId)seen.add(e.purchaseId);
+    result.known+=Number(l.delta);result.cost+=e.cost;result.price+=e.price;result.profit+=e.profit;
+  }
+  return result;
+}
+function dailyPurchaseDisplay(a, key){
+  if(!a.known || (key==='margin' && !a.price))return '未記録';
+  return (key==='margin'?(a.profit/a.price*100).toFixed(1)+'%':yen(a[key]))+(a.missing?'（一部）':'');
+}
+
 function getDayActivityMetrics(dayStr, logs) {
   const bundle = buildBundle(loadStores(), (logs || []).filter(x => ymd(x.date) === dayStr), dayStr);
   const s = bundle.summary;
@@ -2782,12 +2801,14 @@ function renderAiSourcingSummary(dayStr) {
   const hours=minutes/60;
   const profitPerHour=hours>0?m.profit/hours:0, visitsPerHour=hours>0?m.visits/hours:0, itemsPerHour=hours>0?m.items/hours:0;
   const dwell = aiDwellSummary({fromDay:targetDay, throughDay:targetDay});
+  const amounts=dailyPurchaseAmounts(logs,targetDay);
   const cards=[
     ["活動時間", minutes>0?formatReportActivityTime(minutes):"未記録"],
     ["店舗滞在時間", dwell.recordedVisits>0 ? formatReportActivityTime(dwell.recordedMinutes) : "未記録"], ["訪問",`${m.visits}回`], ["成功",`${m.success}回`],
     ["成功率",`${m.rate.toFixed(1)}%`], ["仕入れ個数",`${m.items}個`], ["利益",yen(m.profit)],
     ["利益時給",minutes>0?`${Math.round(profitPerHour).toLocaleString()}円/h`:"-"], ["訪問効率",minutes>0?`${visitsPerHour.toFixed(1)}店/h`:"-"], ["個数効率",minutes>0?`${itemsPerHour.toFixed(1)}個/h`:"-"]
   ];
+  cards.push(["仕入れ金額",dailyPurchaseDisplay(amounts,"cost")],["販売予定総額",dailyPurchaseDisplay(amounts,"price")],["見込み利益率",dailyPurchaseDisplay(amounts,"margin")]);
   metricsEl.innerHTML=cards.map(([label,value],i)=>`<button type="button" class="aiSourcingMetric" data-daily-detail="${i}" style="text-align:left;font:inherit;color:inherit;cursor:pointer;min-width:0"><div class="aiSourcingMetricLabel">${escapeHtml(label)} <span aria-hidden="true" style="float:right">›</span></div><div class="aiSourcingMetricValue">${escapeHtml(value)}</div></button>`).join("");
   metricsEl.querySelectorAll("[data-daily-detail]").forEach(button=>button.addEventListener("click",()=>openDailyMetricDetail(Number(button.dataset.dailyDetail),{targetDay,logs,m,sessions:activeForDay?[...sessions,active]:sessions,minutes,dwell,cards})));
 
@@ -3009,6 +3030,7 @@ function buildAiAnalysisPayload(targetDay = selectedDay || todayStr()) {
     targetDate:day,
     targetWeekday:weekday,
     target,
+    purchaseAmounts: dailyPurchaseAmounts(logs,day),
     comparisons:{ recent30:aiAverageDays(recent30), sameWeekday:aiAverageDays(sameWeekday) },
     targetDayStores:storesAll.filter(x=>todayStoreIds.has(x.storeId)),
     storeDwell:aiDwellSummary({throughDay:day}),
@@ -4379,6 +4401,15 @@ function openDailyMetricDetail(index, ctx) {
       add('期待利益',yen(m.profit));add('活動時間',minutes>0?duration(minutes):'未記録');
       {const v=dwell.linkedVisits.filter(v=>v.purchaseRecords>0&&v.durationMinutes>=3);const mins=v.reduce((n,x)=>n+x.durationMinutes,0);if(mins>0){add('紐付け済み滞在時間（3分以上）',duration(mins));add('紐付け済み期待利益',yen(v.reduce((n,x)=>n+x.profit,0)));add('参考：店舗滞在基準の利益時給',yen(Math.round(v.reduce((n,x)=>n+x.profit,0)*60/mins))+'/h');}}note='通常の利益時給＝期待利益 ÷ 活動時間（時間単位）。参考値は紐付け済み訪問のみ。';break;
     case 8:add('訪問回数',`${m.visits}回`);add('活動時間',minutes>0?duration(minutes):'未記録');note='訪問効率＝訪問回数 ÷ 活動時間（時間単位）。';break;
+    case 10: case 11: case 12: {
+      const key=['cost','price','margin'][index-10];
+      for(const id of new Set(dayLogs.filter(l=>l.type==='items').map(l=>String(l.storeId)))){
+        const a=dailyPurchaseAmounts(dayLogs,targetDay,id);
+        if(a.known||a.missing)add(names.get(id)||'登録外の店舗',dailyPurchaseDisplay(a,key));
+      }
+      const a=dailyPurchaseAmounts(dayLogs,targetDay);
+      note=`金額記録済み ${a.known}個／未記録 ${a.missing}個。利益率は金額記録済みの仕入れ時見込み利益 ÷ 販売予定総額。商品在庫とは未統合です。後日の利益調整は含みません。`;break;
+    }
     case 9:add('仕入れ個数',`${m.items}個`);add('活動時間',minutes>0?duration(minutes):'未記録');note='個数効率＝仕入れ個数 ÷ 活動時間（時間単位）。';break;
   }
   document.getElementById('dailyMetricDetailDialog')?.remove();
