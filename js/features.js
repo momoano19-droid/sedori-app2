@@ -2641,6 +2641,7 @@ function ensureQtyCategoryModal() {
           <label>予定手数料率（%）<input class="qtyManualInput" id="qtyEstimateRate" type="number" min="0" max="100" step="0.1" value="10"></label>
           <label>予定送料・梱包費合計（円）<input class="qtyManualInput" id="qtyEstimateShipping" type="number" min="0" step="1" inputmode="numeric"></label>
           <button type="button" class="qtyManualBtn" onclick="applyQtyEstimate()">見込み利益を計算・反映</button>
+          <small id="qtyEstimateGuardMessage" aria-live="polite"></small>
           <small>計算欄を開いたままOKを押すと金額も保存します。閉じると従来の利益のみの記録になります。赤字は現在登録できません。</small>
         </div>
       </details>
@@ -2672,7 +2673,7 @@ function ensureQtyCategoryModal() {
 
       <div class="categoryPickerActions">
         <button type="button" class="ghostBtn" onclick="closeQtyCategoryModal(null)">キャンセル</button>
-        <button type="button" class="primaryBtn" onclick="confirmQtyCategoryModal()">OK</button>
+        <button type="button" class="primaryBtn" id="qtyConfirmButton" onclick="confirmQtyCategoryModal()">OK</button>
       </div>
     </div>
   `;
@@ -2682,6 +2683,25 @@ function ensureQtyCategoryModal() {
   });
 
   document.body.appendChild(modal);
+  const panel = document.getElementById("qtyEstimatePanel");
+  panel.addEventListener("toggle", updateQtyEstimateGuard);
+  panel.querySelectorAll("input").forEach(input => input.addEventListener("input", () => { qtyEstimateApplied = null; updateQtyEstimateGuard(); }));
+}
+
+let qtyEstimateApplied = null;
+function qtyEstimateSignature() {
+  return JSON.stringify(["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateRate", "qtyEstimateShipping"].map(id => document.getElementById(id).value));
+}
+function updateQtyEstimateGuard() {
+  const panel = document.getElementById("qtyEstimatePanel");
+  const button = document.getElementById("qtyConfirmButton");
+  if (!panel || !button) return true;
+  const active = !panel.hidden && panel.open;
+  const valid = !active || (qtyEstimateApplied !== null && qtyEstimateApplied.signature === qtyEstimateSignature() && qtyEstimateApplied.profit === qtyCategoryProfit);
+  button.disabled = !valid;
+  button.style.opacity = valid ? "" : "0.45";
+  document.getElementById("qtyEstimateGuardMessage").textContent = active && !valid ? "見込み利益を計算・反映するとOKを押せます。" : "";
+  return valid;
 }
 
 function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimate = false }) {
@@ -2701,6 +2721,7 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   qtyCategoryCurrentQty = 1;
   qtyCategorySelected = {};
   qtyCategoryProfit = 0;
+  qtyEstimateApplied = null;
 
   let categories = [...history];
   if (defaultCategory && !categories.includes(defaultCategory)) {
@@ -2785,6 +2806,7 @@ function applyQtyEstimate() {
   const estimate = readQtyEstimate();
   if (!estimate) return;
   document.getElementById("qtyProfitInput").value = String(estimate.profit);
+  qtyEstimateApplied = {signature: qtyEstimateSignature(), profit: estimate.profit};
   syncProfitInput();
 }
 
@@ -2806,6 +2828,7 @@ function applyManualProfit() {
 }
 
 function updateProfitView() {
+  updateQtyEstimateGuard();
   const valueEl = document.getElementById("qtyProfitValue");
   if (valueEl) {
     valueEl.textContent = String(qtyCategoryProfit.toLocaleString());
@@ -2938,6 +2961,7 @@ function addNewQtyCategoryChip() {
 }
 
 function confirmQtyCategoryModal() {
+  if (!updateQtyEstimateGuard()) return;
   const keys = Object.keys(qtyCategorySelected);
 
   if (!qtyCategoryCurrentQty || qtyCategoryCurrentQty < 1) {
