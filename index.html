@@ -175,17 +175,21 @@
 
     <section class="card">
       <h2 class="sectionTitle">💾 バックアップ</h2>
-      <div style="margin-bottom:10px"><button type="button" class="ghostBtn" style="width:100%;white-space:normal" onclick="location.href='./backup.html'">💾 完全バックアップ・復元（商品・写真含む）</button></div>
+      <button type="button" class="primaryBtn" style="width:100%;white-space:normal" onclick="location.href='./backup.html'">💾 完全バックアップ・復元</button>
+      <div class="mini mt8">店舗・商品・写真・売上などのデータをまとめて保存・復元</div>
 
-      <div class="row2">
-        <button class="ghostBtn" onclick="exportBackup()">バックアップ書き出し</button>
-        <button class="ghostBtn" onclick="document.getElementById('backupFile').click()">バックアップ読込</button>
-      </div>
-
-      <div class="row2 mt8">
-        <button class="ghostBtn" onclick="restoreAutoBackup()">自動バックアップ復元</button>
-        <button class="ghostBtn" onclick="showAutoBackupInfo()">自動バックアップ情報</button>
-      </div>
+      <details class="mt12" style="border-top:1px solid var(--line, #e5e7eb);padding-top:10px">
+        <summary style="cursor:pointer;padding:10px 4px;font-weight:700;font-size:14px">詳細・旧バックアップ機能</summary>
+        <div class="mini mt8">従来のバックアップファイルや自動バックアップを利用する場合はこちら。</div>
+        <div class="row2 mt8">
+          <button class="ghostBtn" onclick="exportBackup()">バックアップ書き出し</button>
+          <button class="ghostBtn" onclick="document.getElementById('backupFile').click()">バックアップ読込</button>
+        </div>
+        <div class="row2 mt8">
+          <button class="ghostBtn" onclick="restoreAutoBackup()">自動バックアップ復元</button>
+          <button class="ghostBtn" onclick="showAutoBackupInfo()">自動バックアップ情報</button>
+        </div>
+      </details>
 
       <input
         id="backupFile"
