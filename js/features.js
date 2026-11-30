@@ -2167,7 +2167,7 @@ function itemsPlus(i) {
   openQtyCategoryModal({
     history,
     defaultCategory: s.defaultCategory, allowEstimate: true
-  }).then(result => {
+  }).then(async result => {
     if (!result) return;
 
     const n = clampNonNeg(parseInt(result.qty || "0", 10));
@@ -2192,6 +2192,8 @@ function itemsPlus(i) {
     const purchaseRecordedAt = new Date().toISOString();
     const purchaseDwellLink = resolvePurchaseDwellLink(s.id, purchaseRecordedAt);
 
+    const purchaseId = typeof ensureId === "function" ? ensureId() : crypto.randomUUID();
+    if (result.photos?.length) {try {await saveQtyPhotos(purchaseId,result.photos);} catch(e){alert('写真を保存できませんでした。仕入れは登録していません。');return;}}
     s.items += n;
     s.buyDays += 1;
     if (s.buyDays > s.visits) s.visits = s.buyDays;
@@ -2199,10 +2201,9 @@ function itemsPlus(i) {
 
     addLog(s.id, "success", 1);
     addLog(s.id, "items", n);
-    const purchaseId = typeof ensureId === "function" ? ensureId() : `purchase_${Date.now()}`;
     if (result.estimate) {
       const itemLog = logs[logs.length - 1];
-      itemLog.purchaseEstimate = { ...result.estimate, purchaseId, qty: n, visitId: purchaseDwellLink?.id || "", categoryMap: {...catMap} };
+      itemLog.purchaseEstimate = { ...result.estimate, purchaseId, qty: n, visitId: purchaseDwellLink?.id || "", categoryMap: {...catMap}, photoCount: result.photos?.length || 0 };
     }
 
     keys.forEach(cat => {
@@ -2646,6 +2647,7 @@ function ensureQtyCategoryModal() {
         </div>
       </details>
 
+      <div id="qtyPhotoBox" hidden style="margin:12px 0"><strong>商品写真（任意） <span id="qtyPhotoCount">0 / 2枚</span></strong><p>単品・金額計算で登録する場合のみ。最大2枚を一括選択できます。</p><input id="qtyPhotoInput" type="file" accept="image/*" multiple onchange="selectQtyPhotos(this)" style="max-width:100%"><div id="qtyPhotoPreview" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div></div>
       <div class="qtyQuickButtons">
         <button type="button" class="qtyQuickBtn profitQuickBtn" data-profit="1000" onclick="setQuickProfit(1000)">1000</button>
         <button type="button" class="qtyQuickBtn profitQuickBtn" data-profit="3000" onclick="setQuickProfit(3000)">3000</button>
@@ -2688,6 +2690,12 @@ function ensureQtyCategoryModal() {
   panel.querySelectorAll("input").forEach(input => input.addEventListener("input", () => { qtyEstimateApplied = null; updateQtyEstimateGuard(); }));
 }
 
+function qtyPhotoDB() { return new Promise((resolve,reject)=>{const r=indexedDB.open('sedori_purchase_photos_v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('写真DBを開けません'));}); }
+async function saveQtyPhotos(id,images){const db=await qtyPhotoDB();try{await new Promise((resolve,reject)=>{const t=db.transaction('photos','readwrite');t.objectStore('photos').add({id,images});t.oncomplete=resolve;t.onabort=t.onerror=()=>reject(t.error);});}finally{db.close();}}
+let qtyPhotos=[],qtyPhotoBusy=false,qtyPhotoGeneration=0;
+function renderQtyPhotos(){const box=document.getElementById('qtyPhotoBox');if(!box)return;const enabled=!document.getElementById('qtyEstimatePanel').hidden;box.hidden=!enabled;const input=document.getElementById('qtyPhotoInput');input.disabled=qtyPhotoBusy||qtyPhotos.length>=2||qtyCategoryCurrentQty!==1;document.getElementById('qtyPhotoCount').textContent=`${qtyPhotos.length} / 2枚`;const preview=document.getElementById('qtyPhotoPreview');preview.replaceChildren();qtyPhotos.forEach((src,i)=>{const d=document.createElement('div'),img=document.createElement('img'),b=document.createElement('button');img.src=src;img.alt='商品写真';img.style.cssText='width:100%;max-height:120px;object-fit:contain';b.type='button';b.textContent='削除';b.disabled=qtyPhotoBusy;b.onclick=()=>{qtyPhotos.splice(i,1);renderQtyPhotos();updateQtyEstimateGuard();};d.append(img,b);preview.append(d);});}
+async function selectQtyPhotos(input){const files=Array.from(input.files);input.value='';if(!files.length||qtyPhotoBusy)return;if(files.length>2-qtyPhotos.length){alert('写真は最大2枚です。');return;}const generation=qtyPhotoGeneration;qtyPhotoBusy=true;renderQtyPhotos();updateQtyEstimateGuard();try{const images=[];for(const file of files){const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.getContext('2d').drawImage(img,0,0,c.width,c.height);images.push(c.toDataURL('image/jpeg',.8));}finally{URL.revokeObjectURL(url);}}if(generation===qtyPhotoGeneration)qtyPhotos.push(...images);}catch{if(generation===qtyPhotoGeneration)alert('写真を読み込めませんでした。');}finally{if(generation===qtyPhotoGeneration){qtyPhotoBusy=false;renderQtyPhotos();updateQtyEstimateGuard();}}}
+
 let qtyEstimateApplied = null;
 function qtyEstimateSignature() {
   return JSON.stringify(["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateRate", "qtyEstimateShipping"].map(id => document.getElementById(id).value));
@@ -2697,7 +2705,7 @@ function updateQtyEstimateGuard() {
   const button = document.getElementById("qtyConfirmButton");
   if (!panel || !button) return true;
   const active = !panel.hidden && panel.open;
-  const valid = !active || (qtyEstimateApplied !== null && qtyEstimateApplied.signature === qtyEstimateSignature() && qtyEstimateApplied.profit === qtyCategoryProfit);
+  const valid = !qtyPhotoBusy && (!qtyPhotos.length || (active && qtyCategoryCurrentQty===1)) && (!active || (qtyEstimateApplied !== null && qtyEstimateApplied.signature === qtyEstimateSignature() && qtyEstimateApplied.profit === qtyCategoryProfit));
   button.disabled = !valid;
   button.style.opacity = valid ? "" : "0.45";
   document.getElementById("qtyEstimateGuardMessage").textContent = active && !valid ? "見込み利益を計算・反映するとOKを押せます。" : "";
@@ -2722,6 +2730,7 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   qtyCategorySelected = {};
   qtyCategoryProfit = 0;
   qtyEstimateApplied = null;
+  qtyPhotoGeneration++;qtyPhotos=[];qtyPhotoBusy=false;renderQtyPhotos();
 
   let categories = [...history];
   if (defaultCategory && !categories.includes(defaultCategory)) {
@@ -2906,6 +2915,7 @@ function changeQtyCategoryCount(cat, delta) {
 }
 
 function updateQtyAssignedSummary() {
+  renderQtyPhotos();updateQtyEstimateGuard();
   const total = Object.values(qtyCategorySelected).reduce((sum, v) => sum + Number(v || 0), 0);
   const remain = qtyCategoryCurrentQty - total;
 
@@ -3004,6 +3014,7 @@ function confirmQtyCategoryModal() {
   }
   closeQtyCategoryModal({
     estimate,
+    photos: [...qtyPhotos],
     qty: qtyCategoryCurrentQty,
     categoryMap: resultMap,
     profit: clampNonNeg(qtyCategoryProfit || 0)
@@ -3013,6 +3024,7 @@ function confirmQtyCategoryModal() {
 function closeQtyCategoryModal(result) {
   const modal = document.getElementById("qtyCategoryModal");
   if (modal) modal.classList.remove("show");
+  qtyPhotoGeneration++;qtyPhotoBusy=false;
 
   if (qtyCategoryModalResolver) {
     qtyCategoryModalResolver(result);
