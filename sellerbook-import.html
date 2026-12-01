@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3976f6">
+  <link rel="stylesheet" href="./css/style.css?v=routesearch2">
+  <title>セラーブックCSV取り込み</title>
+  <style>
+    body { margin: 0; background: #f4f6fb; color: #1f2941; font: 16px system-ui, sans-serif; }
+    main { margin: 0 auto; padding: 16px 14px calc(32px + env(safe-area-inset-bottom)); max-width: 750px; }
+    h1 { margin-block: 18px; font-size: 1.65rem; }
+    h2 { margin: 0 0 10px; font-size: 1.2rem; }
+    p { line-height: 1.55; }
+    .csvCard { padding: 16px; margin: 14px 0; border-radius: 16px; background: white; border: 1px solid #e0e5ee; }
+    .csvGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 10px; }
+    .csvGrid label { min-width: 0; }
+    select, .csvFile, .csvButton { min-height: 44px; font: inherit; }
+    select, .csvFile { display: block; width: 100%; max-width: 100%; }
+    .csvButton { padding: 9px 14px; border: 1px solid #d5dfef; border-radius: 10px; color: #174792; background: #edf3fc; }
+    .csvButton.primary { color: white; background: #2259bf; }
+    .csvButton:disabled { opacity: .55; }
+    .csvButton + .csvButton { margin-inline-start: 8px; }
+    .csvCounts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .csvCounts strong { background: #edf3fc; border-radius: 8px; padding: 6px 10px; }
+    .csvRows { list-style: none; margin-block: 12px; padding: 0; }
+    .csvRows li { border-top: 1px solid #e0e5ee; padding: 9px 0; overflow-wrap: anywhere; }
+    .csvRows span { display: block; color: #505c6f; font-size: .875rem; }
+    .csvCheck { display: flex; align-items: flex-start; gap: 8px; margin-block: 14px; }
+    .csvCheck input { flex: none; margin-top: 5px; }
+    .csvError { color: #a32b23; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="./inventory.html">← 仕入・在庫へ</a>
+    <h1>セラーブックCSV取り込み</h1>
+
+    <section class="csvCard">
+      <h2>CSVを選ぶ</h2>
+      <label for="csvFile">セラーブックから書き出したCSV</label>
+      <input class="csvFile" id="csvFile" type="file" accept=".csv,text/csv">
+      <p id="status" role="status"></p>
+    </section>
+
+    <section class="csvCard" id="mappingCard" hidden>
+      <h2>CSVの列を確認</h2>
+      <p>商品名・仕入日・仕入価格は必須です。販売済み商品には販売日と販売の金額も指定してください。</p>
+      <div id="mapping" class="csvGrid"></div>
+      <label class="csvCheck"><input id="emptyCosts" type="checkbox"> CSVで空欄の手数料・送料・梱包費を、実際に費用がかかっていないものとして0円で取り込む</label>
+      <button class="csvButton primary" id="preview" type="button">取り込み前に確認</button>
+    </section>
+
+    <section class="csvCard" id="previewCard" hidden>
+      <h2>取り込み前の確認</h2>
+      <div id="counts" class="csvCounts"></div>
+      <p id="totals"></p>
+      <label for="filter">表示する行</label>
+      <select id="filter">
+        <option value="">すべて</option>
+        <option value="add">追加</option>
+        <option value="duplicate">重複候補・除外</option>
+        <option value="invalid">要確認・除外</option>
+      </select>
+      <ul id="rows" class="csvRows"></ul>
+      <button class="csvButton" id="prev" type="button">前の行</button>
+      <button class="csvButton" id="next" type="button">次の行</button>
+      <p id="pageStatus"></p>
+      <a href="./backup.html" target="_blank" rel="noopener">完全バックアップを開く</a>
+      <label class="csvCheck"><input id="backupAck" type="checkbox"> 取り込み前の完全バックアップを保存しました</label>
+      <button class="csvButton primary" id="importRows" type="button" disabled>追加する</button>
+      <p id="saveStatus" role="status"></p>
+    </section>
+
+    <section class="csvCard">
+      <h2>取り込み履歴</h2>
+      <p>取り込み後に編集した商品がある回は、まとめて取り消せません。</p>
+      <ul id="history" class="csvRows"></ul>
+    </section>
+  </main>
+  <script src="./js/purchase-links.js?v=step2c5"></script>
+  <script src="./js/sellerbook-csv.js?v=step5"></script>
+  <script src="./js/sellerbook-import.js?v=step5"></script>
+</body>
+</html>
