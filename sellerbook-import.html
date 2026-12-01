@@ -46,7 +46,7 @@
 
     <section class="csvCard" id="mappingCard" hidden>
       <h2>CSVの列を確認</h2>
-      <p>商品名・仕入日・仕入価格は必須です。販売済み商品には販売日と販売の金額も指定してください。</p>
+      <p>商品名・仕入価格は必須です。販売済みで仕入日が空欄の商品は、販売日と金額が確認できれば取り込めます。仕入日は「仕入・在庫」であとから入力できます。</p>
       <div id="mapping" class="csvGrid"></div>
       <label class="csvCheck"><input id="emptyCosts" type="checkbox"> CSVで空欄の手数料・送料・梱包費を、実際に費用がかかっていないものとして0円で取り込む</label>
       <button class="csvButton primary" id="preview" type="button">取り込み前に確認</button>
@@ -80,7 +80,7 @@
     </section>
   </main>
   <script src="./js/purchase-links.js?v=step2c5"></script>
-  <script src="./js/sellerbook-csv.js?v=step5"></script>
-  <script src="./js/sellerbook-import.js?v=step5"></script>
+  <script src="./js/sellerbook-csv.js?v=step5-undated"></script>
+  <script src="./js/sellerbook-import.js?v=step5-undated"></script>
 </body>
 </html>
