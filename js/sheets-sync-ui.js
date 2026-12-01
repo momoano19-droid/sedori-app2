@@ -14,12 +14,15 @@
   $('book').value = settings.book || '';
   const checkpointKey = () => setupKey + '_' + workbook;
   const report = (id,message) => { $(id).textContent=message; };
+  function showConnection(connected) {
+    for (const id of ['pairPanel','syncPanel','disconnect']) $(id).hidden = !connected;
+    $('connect').hidden = connected;
+    $('client').disabled = $('book').disabled = connected;
+  }
   function disconnect() {
     api = null;
     window.clearTimeout(timer);
-    $('workspace').hidden = true;
-    $('disconnect').hidden = true;
-    $('client').disabled = $('book').disabled = false;
+    showConnection(false);
     $('auto').checked = false;
   }
   async function run(id,task) {
@@ -29,7 +32,7 @@
     try { await task(); }
     catch (error) {
       if (error.status===401) disconnect();
-      report(api?id:'status',error.message || '連携に失敗しました。');
+      report(error.status===401?'status':id,error.message || '処理に失敗しました。');
     } finally {
       busy=false;
       for (const item of ['connect','disconnect','sync','link','tab','prepareId','copyId','saveListingIds','product','mercariIds','yahooIds','rakumaIds']) $(item).disabled=false;
@@ -41,10 +44,11 @@
     if (rows.some(([key])=>String(key)===old)) select.value=old;
   }
   function productOptions() {
+    const selected=$('product').value;
     const query=core.normalize($('query').value).toLowerCase();
     const found=products.filter(p=>core.normalize(p.name).toLowerCase().includes(query)).slice(0,100);
     options($('product'),found.map(p=>[p.id,p.name+' / '+(p.date||'仕入日未入力')+' / '+p.cost.toLocaleString('ja-JP')+'円 / '+p.status]));
-    showListingIds();
+    if ($('product').value!==selected) showListingIds();
   }
   async function readTab() {
     visibleRows=[];
@@ -64,24 +68,25 @@
   const listingFields = [['メルカリ','mercariIds'],['ヤフオク','yahooIds'],['ラクマ','rakumaIds']];
   function showListingIds() {
     const product=products.find(product=>product.id===$('product').value);
+    report('listingStatus','');
     $('productId').value=product?.id || '';
     for (const [market,id] of listingFields) $(id).value=(product?.listingIds?.[market] || []).join('\n');
   }
   $('product').onchange=showListingIds;
-  $('saveListingIds').onclick=()=>run('pair',async()=>{
+  $('saveListingIds').onclick=()=>run('listingStatus',async()=>{
     const id=$('product').value;
     if (!id) throw Error('アプリの商品を選んでください。');
     const inputs=Object.fromEntries(listingFields.map(([market,field])=>[market,$(field).value]));
     const updated=await core.saveListingIds(id,inputs);
     products=products.map(product=>product.id===id ? updated : product);
     showListingIds();
-    report('pair','販売先別の出品IDを保存しました。');
+    report('listingStatus','販売先別の出品IDを保存しました。');
   });
-  $('copyId').onclick=()=>run('pair',async()=>{
+  $('copyId').onclick=()=>run('listingStatus',async()=>{
     if (!$('productId').value) throw Error('アプリの商品を選んでください。');
     if (!navigator.clipboard) throw Error('ID欄を長押ししてコピーしてください。');
     await navigator.clipboard.writeText($('productId').value);
-    report('pair','商品IDをコピーしました。');
+    report('listingStatus','ツールIDをコピーしました。');
   });
   $('prepareId').onclick=()=>run('pair',async()=>{
     const tab=(await api.tabs()).find(tab=>String(tab.sheetId)===$('tab').value);
@@ -99,7 +104,10 @@
     if (busy || authorizing || api) return;
     const client=$('client').value.trim(), url=$('book').value.trim();
     const book=/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/.exec(url)?.[1] || url;
-    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client) || !/^[\w-]{20,}$/.test(book)) {
+    const validClient=/^[\w-]+\.apps\.googleusercontent\.com$/.test(client);
+    if (!validClient || !/^[\w-]{20,}$/.test(book)) {
+      $('connectionSettings').open=true;
+      $(validClient?'book':'client').focus();
       report('status','OAuthクライアントIDと管理表のURLを入力してください。'); return;
     }
     const oauth=window.google?.accounts?.oauth2;
@@ -118,17 +126,21 @@
             const connection=core.createApi(book,response.access_token);
             const sheetTabs=await connection.tabs();
             if (!sheetTabs.length) throw Error('月別の仕入れシートが見つかりません。');
-            products=await core.readProducts();
             const saved=load(setupKey,{});
-            localStorage.setItem(setupKey,JSON.stringify({client,book}));
+            const auto=Boolean(saved.book===book && saved.auto);
+            localStorage.setItem(setupKey,JSON.stringify({client,book,auto}));
             api=connection;workbook=book;tabs=sheetTabs;
-            $('client').disabled=$('book').disabled=true;
             options($('tab'),tabs.slice().reverse().map(t=>[t.sheetId,t.title]));
-            productOptions();
-            $('workspace').hidden=$('disconnect').hidden=false;
+            $('tab').value='';
+            visibleRows=[];
+            options($('row'),[]);
+            report('pair','');
+            $('issues').replaceChildren();
+            $('connectionSettings').open=false;
+            showConnection(true);
             report('status','Googleに接続しました。');
             report('last',load(checkpointKey(),{}).at ? '前回の同期　'+new Date(load(checkpointKey(),{}).at).toLocaleString('ja-JP') : '');
-            $('auto').checked=Boolean(saved.book===book && saved.auto);
+            $('auto').checked=auto;
             if ($('auto').checked) timer=window.setTimeout(autoSync,0);
           });
         }
@@ -269,4 +281,9 @@
     if ($('auto').checked) autoSync();
   };
   $('sync').onclick=()=>run('last',sync);
+  run('listingStatus',async()=>{
+    products=await core.readProducts();
+    productOptions();
+    if (!products.length) report('listingStatus','このブラウザに登録された商品がありません。');
+  });
 })();
