@@ -181,11 +181,9 @@
     issues.push(...plan.issues);
     let added=0;
     for (const group of plan.groups) {
-      const entries=group.entries.slice(0,group.tab.gridProperties.rowCount-group.template.rowIndex);
       try {
-        await api.addListingRows({...group,entries});
-        added+=entries.length;
-        if (entries.length<group.entries.length) issues.push(group.tab.title+'／残り'+(group.entries.length-entries.length)+'商品は次回の同期で追加します。');
+        await api.addListingRows(group);
+        added+=group.entries.length;
       } catch (error) {
         if (error.status===401) throw error;
         issues.push(group.tab.title+'／'+error.message);

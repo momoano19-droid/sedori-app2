@@ -6,6 +6,7 @@ window.sedoriSheetsSync = (() => {
   const markets = ['メルカリ','ヤフオク','ラクマ'];
   const listingHeading = 'フリマ出品ID';
   const nameKey = 'sedori_gps_product_id_v1';
+  const firstListingRow = 3;
   const headings = ['掲載日','販売日','販売先','商品状態','商品名','販売金額','仕入金額','手数料','送料','合計仕入値','購入ショップ'];
   const money = value => Number.isSafeInteger(value) && value >= 0;
   const blank = value => value === '' || value == null;
@@ -505,30 +506,57 @@ window.sedoriSheetsSync = (() => {
           const layout=layouts.get(tab.sheetId);
           const rows=(data.valueRanges[index]?.values || []).map(row=>sheetRecord(row,layout));
           const bar=targetRows.get(tab.sheetId) || [];
+          let appendRowIndex=firstListingRow;
+          for (const [offset,row] of rows.entries()) {
+            const name=normalize(row[4]);
+            if (/^(合計|小計|総計|月計)$/.test(name)) continue;
+            const hasPrice=[5,6].some(slot=>money(row[slot]) && row[slot]>0 &&
+              !formulaCell(bar[offset]?.[layout.columns[slot]]));
+            if (name || normalize(row[productIdSlot]) || listingKeys(row).length ||
+                date(row[0]) || date(row[1]) || hasPrice) {
+              appendRowIndex=firstListingRow+offset+1;
+            }
+          }
+          for (const link of links) {
+            const range=link.location.dimensionRange;
+            if (range.sheetId===tab.sheetId && range.startIndex>=firstListingRow) {
+              appendRowIndex=Math.max(appendRowIndex,range.startIndex+1);
+            }
+          }
           const costFormulaColumns=[layout.columns[7],layout.columns[9]];
           const inputColumns=new Set([...layout.columns,layout.idColumn,...layout.listing.map(field=>field.column)]);
           const copyFormula=(column,cell)=>formulaCell(cell) &&
             (costFormulaColumns.includes(column) || !inputColumns.has(column));
-          const templateIndex=bar.findIndex((row,offset)=>offset>0 &&
-            !occupied.has(rowKey(tab.sheetId,offset+3)) &&
+          const templateIndex=bar.findIndex((row,offset)=>
+            !occupied.has(rowKey(tab.sheetId,offset+firstListingRow)) &&
             costFormulaColumns.some(column=>formulaCell(row[column])) &&
             row.every((cell,column)=>blank(cell) || copyFormula(column,cell) ||
               (column===layout.columns[2] && cell==='メルカリ')));
           const template=templateIndex<0 ? null : {
-            rowIndex:templateIndex+3,
+            rowIndex:templateIndex+firstListingRow,
             formulaColumns:bar[templateIndex].flatMap((cell,column)=>copyFormula(column,cell) ? [column] : [])
           };
-          sheets.push({tab,layout,rows,template});
+          sheets.push({tab,layout,rows,template,appendRowIndex});
         }
       }
       sheets.push(...tabs.filter(tab=>!layouts.has(tab.sheetId)).map(tab=>({tab,rows:[]})));
       return sheets;
     }
 
-    function addListingRows({tab,layout,template,entries}) {
-      const sheetId=tab.sheetId, start=template.rowIndex, end=start+entries.length;
-      const requests=[{insertDimension:{range:{sheetId,dimension:'ROWS',startIndex:start,endIndex:end},inheritFromBefore:false}}];
-      const source={sheetId,startRowIndex:end,endRowIndex:end+1,startColumnIndex:0,endColumnIndex:tab.gridProperties.columnCount};
+    function addListingRows({tab,layout,template,entries,appendRowIndex:start}) {
+      const sheetId=tab.sheetId, count=entries.length, end=start+count;
+      // Insert inside the data region, then move the new rows to its end.
+      const empty=start===firstListingRow;
+      const singleRow=start===firstListingRow+1;
+      const insertAt=empty ? start+1 : singleRow ? start : start-1;
+      const inserted={sheetId,dimension:'ROWS',startIndex:insertAt,endIndex:insertAt+count};
+      const requests=[];
+      const extra=inserted.endIndex-tab.gridProperties.rowCount;
+      if (extra>0) requests.push({appendDimension:{sheetId,dimension:'ROWS',length:extra}});
+      requests.push({insertDimension:{range:inserted,inheritFromBefore:!empty}});
+      if (!singleRow) requests.push({moveDimension:{source:inserted,destinationIndex:empty ? start : end}});
+      const templateRow=template.rowIndex+(template.rowIndex>=start ? count : 0);
+      const source={sheetId,startRowIndex:templateRow,endRowIndex:templateRow+1,startColumnIndex:0,endColumnIndex:tab.gridProperties.columnCount};
       const destination={...source,startRowIndex:start,endRowIndex:end};
       for (const pasteType of ['PASTE_FORMAT','PASTE_DATA_VALIDATION']) requests.push({copyPaste:{source,destination,pasteType}});
       for (const startColumnIndex of template.formulaColumns) {
