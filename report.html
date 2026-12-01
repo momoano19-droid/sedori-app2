@@ -38,21 +38,14 @@
     }
     #calendarWrap .dayValue {
       margin-top: auto;
-      font-size: clamp(8px, 2.5vw, 11px);
+      margin-bottom: 3px;
+      font-size: clamp(8px, 2.35vw, 11px);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0;
       line-height: 1.15;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
-    #calendarWrap .reportCalendarPurchase {
-      align-self: center;
-      border-radius: 8px;
-      padding: 1px 3px;
-      background: #e6eefc;
-      color: #244c92;
-      font-size: 9px;
-      font-weight: 700;
-      line-height: 1.1;
-      white-space: nowrap;
+    #calendarWrap .dayValue.reportCalendarWideAmount {
+      font-size: clamp(7.5px, 2.1vw, 10px);
     }
     .reportCalendarLegend {
       margin: 0 0 10px;
@@ -188,7 +181,7 @@
 
     <section class="card">
       <h2 class="sectionTitle">📅 カレンダー</h2>
-      <p class="reportCalendarLegend">マス内の金額は見込み利益です。日付をタップすると仕入れ金額を確認できます。</p>
+      <p class="reportCalendarLegend">マス内の数字は見込み利益（円）です。仕入れ金額は日付をタップして確認できます。</p>
       <div id="calendarWrap"></div>
       <div id="reportPurchaseDetail" style="margin-top:12px;overflow-wrap:anywhere;scroll-margin-top:16px" role="status">仕入れ実績を読み込み中…</div>
     </section>
@@ -320,7 +313,7 @@
   </script>
   <script src="./js/purchase-links.js?v=step2c5"></script>
   <script src="./js/purchase-daily.js?v=step4"></script>
-  <script src="./js/report.js?v=step4-calendar"></script>
+  <script src="./js/report.js?v=step4-calendar-profit"></script>
   <script src="./js/purchase-report.js?v=step4"></script>
 <nav class="proBottomNav" aria-label="メインメニュー"><a href="./home.html"><span aria-hidden="true">🏠</span><span>ホーム</span></a><a href="./index.html"><span aria-hidden="true">🏬</span><span>店舗</span></a><a href="./inventory.html"><span aria-hidden="true">📦</span><span>仕入・在庫</span></a><a href="./sales.html"><span aria-hidden="true">💰</span><span>売上</span></a><a href="./report.html" aria-current="page"><span aria-hidden="true">📊</span><span>分析</span></a></nav>
 </body>
