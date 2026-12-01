@@ -130,9 +130,9 @@ function shortMoney(amount) {
   if (Math.abs(amount) >= 1000000) {
     return new Intl.NumberFormat("ja-JP", {
       notation: "compact", maximumFractionDigits: 1
-    }).format(amount) + "円";
+    }).format(amount);
   }
-  return yen(amount);
+  return amount.toLocaleString("ja-JP");
 }
 
 function safeDivide(a, b) {
@@ -2252,24 +2252,20 @@ function renderCalendar(targetMonth, dailyStats) {
 
     let valueText = "-";
     if (hasProfit) valueText = shortMoney(profit);
-    else if (hasVisitOnly) valueText = yen(0);
+    else if (hasVisitOnly) valueText = "0";
 
     const markHtml = isTrophy || isParty
       ? `<span class="reportCalendarMark" aria-hidden="true">${isTrophy ? "🏆" : "🎉"}</span>`
       : "";
 
-    const purchase = ledger?.day(ds);
-    const purchaseTag = purchase && (purchase.count || purchase.unlinked)
-      ? '<span class="reportCalendarPurchase">仕入</span>'
-      : "";
+    const valueClass = valueText.length > 6 ? "dayValue reportCalendarWideAmount" : "dayValue";
     html += `
       <div class="${cls}" onclick="handleDayTap('${ds}')">
         <div class="reportCalendarDayHead">
           <span class="dayNum">${day}</span>
           ${markHtml}
         </div>
-        <div class="dayValue">${escapeHtml(valueText)}</div>
-        ${purchaseTag}
+        <div class="${valueClass}">${escapeHtml(valueText)}</div>
       </div>
     `;
   }
