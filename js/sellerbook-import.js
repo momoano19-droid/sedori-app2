@@ -135,7 +135,7 @@
     $('rows').replaceChildren(...list.slice(offset, offset + pageSize).map(row => {
       const kind = { add: '追加', duplicate: '重複候補', invalid: '要確認' }[row.kind];
       const details = row.kind === 'add'
-        ? row.product.date + '　仕入 ' + yen(row.product.cost)
+        ? (row.product.date || '仕入日未入力') + '　仕入 ' + yen(row.product.cost)
            + (row.product.sale ? ' / ' + row.product.sale.date + '　販売 ' + yen(row.product.sale.price) : ' / ' + row.product.status)
         : row.reason;
       const item = el('li', row.line + '行目　' + kind + '　' + (row.name || '商品名なし'));
@@ -156,7 +156,7 @@
   $('preview').onclick = () => run('status', async () => {
     clearPreview();
     const mapping = Object.fromEntries([...mappingInputs].map(([key, input]) => [key, Number(input.value)]));
-    if (['name', 'date', 'cost'].some(key => mapping[key] < 0)) throw Error('商品名・仕入日・仕入価格の列を指定してください。');
+    if (['name', 'date', 'cost'].some(key => mapping[key] < 0)) throw Error('商品名・仕入日・仕入価格の列を指定してください。仕入日のセルが空欄でも、販売済みの商品は確認できます。');
     const assigned = Object.values(mapping).filter(index => index >= 0);
     if (new Set(assigned).size !== assigned.length) throw Error('同じCSV列が複数の項目に指定されています。');
     const emptyCosts = $('emptyCosts').checked;
@@ -169,6 +169,8 @@
       el('strong', '要確認 ' + rows.filter(row => row.kind === 'invalid').length + '件'));
     $('totals').textContent = '追加分の合計　仕入 ' + yen(add.reduce((sum, row) => sum + row.product.cost, 0))
       + ' / 販売 ' + yen(add.reduce((sum, row) => sum + (row.product.sale?.price || 0), 0));
+    const undated = add.filter(row => !row.product.date).length;
+    if (undated) $('totals').textContent += '（仕入日未入力 ' + undated + '件を含む。日別・月別の仕入集計には日付入力後に反映）';
     page = 0;
     $('filter').value = '';
     renderRows();

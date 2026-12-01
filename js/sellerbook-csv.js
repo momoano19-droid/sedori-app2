@@ -15,7 +15,7 @@ window.sedoriSellerbookCsv = (() => {
     ['shipping', '送料', ['送料', '発送料', '配送料']],
     ['packing', '梱包費', ['梱包費', '梱包料', '梱包資材費']],
     ['profit', '利益（照合用）', ['利益', '実利益', '純利益']],
-    ['platform', '販売先', ['販売先', '販売サイト', '販売プラットフォーム', '出品先']],
+    ['platform', '販売先', ['販売先', '販売サイト', '販売プラットフォーム', 'プラットフォーム', '出品先']],
     ['externalId', '商品ID', ['商品id', '管理id', '管理番号', '商品番号']],
     ['note', 'メモ', ['メモ', '備考']]
   ];
@@ -101,8 +101,9 @@ window.sedoriSellerbookCsv = (() => {
     const read = key => (cells[mapping[key]] ?? '').trim();
     const name = read('name');
     if (!name) throw Error('商品名が空欄です。');
-    const date = parseDate(read('date'));
-    if (!date || date > options.today) throw Error('仕入日を確認してください。');
+    const purchaseDateValue = read('date');
+    const date = parseDate(purchaseDateValue);
+    if (purchaseDateValue && (!date || date > options.today)) throw Error('仕入日を確認してください。');
     const cost = money(read('cost'), '仕入価格');
     const rawStatus = normalize(read('status'));
     const listed = /^(出品中|出品済み?)$/.test(rawStatus);
@@ -130,9 +131,10 @@ window.sedoriSellerbookCsv = (() => {
       feeMode: '手動', price: null, fee: null, shipping: null,
       memo: [read('note'), market && platform(market) === 'その他' ? 'CSV販売先: ' + market : ''].filter(Boolean).join('\n')
     };
+    if (!date && !sold && !saleDateValue) throw Error('販売記録がない商品の仕入日を入力してください。');
     if (sold || saleDateValue) {
       const saleDate = parseDate(saleDateValue);
-      if (!saleDate || saleDate < date || saleDate > options.today) throw Error('販売日を確認してください。');
+      if (!saleDate || (date && saleDate < date) || saleDate > options.today) throw Error('販売日を確認してください。');
       const feeOptions = { emptyAsZero: options.emptyCosts };
       const price = money(read('salePrice'), '販売価格');
       const fee = money(read('fee'), '販売手数料', feeOptions);
@@ -152,11 +154,12 @@ window.sedoriSellerbookCsv = (() => {
   }
 
   const purchaseKey = product => JSON.stringify([normalize(product.name), product.date, product.cost]);
+  const undatedKey = product => JSON.stringify([normalize(product.name), product.cost]);
   const saleKey = product => product.sale && JSON.stringify([normalize(product.name), product.sale.date, product.sale.price]);
   const pendingKey = (date, cost) => date + ':' + cost;
 
   function classify(csv, mapping, options, existing, pending) {
-    const byPurchase = new Map(), bySale = new Map(), ids = new Set();
+    const byPurchase = new Map(), bySale = new Map(), anyPurchaseDate = new Map(), unknownPurchaseDate = new Map(), ids = new Set();
     function remember(index, key, id) {
       if (!key) return;
       if (!index.has(key)) index.set(key, new Set());
@@ -172,6 +175,9 @@ window.sedoriSellerbookCsv = (() => {
       if (id) ids.add(id);
       remember(byPurchase, purchaseKey(item), id);
       remember(bySale, saleKey(item), id);
+      const fallback = undatedKey(item);
+      remember(anyPurchaseDate, fallback, id);
+      if (!item.date) remember(unknownPurchaseDate, fallback, id);
       if (previous) {
         remember(byPurchase, previous.purchaseKey, id);
         remember(bySale, previous.saleKey, id);
@@ -188,13 +194,18 @@ window.sedoriSellerbookCsv = (() => {
         const key = purchaseKey(product), sale = saleKey(product);
         if (externalId && (ids.has(externalId) || seenIds.has(externalId))) return { ...result, kind: 'duplicate', reason: '同じCSV商品IDがあります。' };
         if (matches(byPurchase, key, externalId) || matches(bySale, sale, externalId)) return { ...result, kind: 'duplicate', reason: '同じ商品名と仕入れ・販売情報の登録があります。' };
-        if (product.method !== '電脳' && pendingCosts.has(pendingKey(product.date, product.cost))) {
+        if (matches(product.date ? unknownPurchaseDate : anyPurchaseDate, undatedKey(product), externalId)) {
+          return { ...result, kind: 'duplicate', reason: '仕入日が未入力の記録があり、同じ商品名・仕入価格の登録と区別できません。' };
+        }
+        if (product.date && product.method !== '電脳' && pendingCosts.has(pendingKey(product.date, product.cost))) {
           return { ...result, kind: 'duplicate', reason: '同じ日・価格に店舗の登録待ちがあります。詳細登録済みか確認してください。' };
         }
         const previous = seenKeys.get(key);
         if (previous !== undefined && (!previous || !externalId)) return { ...result, kind: 'duplicate', reason: 'CSV内に同じ商品情報があり、別商品か判定できません。' };
         if (externalId) seenIds.add(externalId);
         seenKeys.set(key, externalId);
+        remember(anyPurchaseDate, undatedKey(product), externalId);
+        if (!product.date) remember(unknownPurchaseDate, undatedKey(product), externalId);
         return { ...result, kind: 'add' };
       } catch (error) {
         return { line, name, kind: 'invalid', reason: error.message };
@@ -207,7 +218,7 @@ window.sedoriSellerbookCsv = (() => {
     return {
       ...record,
       sellerbookImport: {
-        batch, filename, at, externalId: row.externalId,
+        batch, filename, at, externalId: row.externalId, purchaseDateMissing: !record.date,
         purchaseKey: purchaseKey(record), saleKey: saleKey(record),
         original: JSON.stringify(record)
       }
