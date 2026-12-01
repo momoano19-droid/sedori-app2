@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Googleスプレッドシート連携</title>
+<script>
+if (new URLSearchParams(location.search).get('from') === 'sheet') {
+  document.documentElement.classList.add('sheet-entry');
+}
+</script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 *{box-sizing:border-box}
@@ -29,6 +34,11 @@ button:disabled{opacity:.5}
 [role=status]{overflow-wrap:anywhere}
 [role=status]:empty,#issues:empty{display:none}
 [hidden]{display:none!important}
+.sheet-entry main{max-width:680px}
+.sheet-entry #workspace{grid-template-columns:minmax(0,1fr)}
+.sheet-entry .full-sync-only{display:none}
+.sheet-entry button{min-height:44px}
+.sheet-entry #sync{width:100%}
 @media(max-width:850px){#workspace{grid-template-columns:1fr}}
 @media(max-width:520px){main{padding:12px}.fields,.market-ids{grid-template-columns:1fr}input:not([type=checkbox]),select,textarea{height:auto;min-height:44px;font-size:16px}}
 </style>
@@ -38,7 +48,7 @@ button:disabled{opacity:.5}
 <a href="./inventory.html">← 仕入・在庫へ</a>
 <h1>Googleスプレッドシート連携</h1>
 <div id="workspace">
-<section>
+<section class="full-sync-only">
 <h2>商品の出品IDを確認・登録</h2>
 <div class="grid fields">
 <label>商品を検索<input id="query" type="search" placeholder="商品名の一部"></label>
@@ -86,11 +96,11 @@ button:disabled{opacity:.5}
 </section>
 <section id="syncPanel" hidden>
 <h2>同期</h2>
-<p>紐付け済みの商品は、出品IDを入力した側から、もう一方の空欄に反映します。両方に異なるIDがある場合は要確認に表示します。</p>
-<p>管理表で修正した販売日・販売先・販売金額・手数料・送料はアプリに反映します。</p>
-<label><input type="checkbox" id="addListed"> 未登録の出品中商品を出品月のシートに追加</label>
+<p class="full-sync-only">紐付け済みの商品は、出品IDを入力した側から、もう一方の空欄に反映します。両方に異なるIDがある場合は要確認に表示します。</p>
+<p class="full-sync-only">管理表で修正した販売日・販売先・販売金額・手数料・送料はアプリに反映します。</p>
+<label class="full-sync-only"><input type="checkbox" id="addListed"> 未登録の出品中商品を出品月のシートに追加</label>
 <div class="actions"><button id="sync" type="button">今すぐ同期</button></div>
-<label><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期</label>
+<label class="full-sync-only"><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期</label>
 <p id="last" role="status"></p>
 <ul id="issues"></ul>
 </section>
@@ -98,6 +108,6 @@ button:disabled{opacity:.5}
 </div>
 </main>
 <script src="./js/sheets-sync.js?v=step6-sheet-sale-corrections"></script>
-<script src="./js/sheets-sync-ui.js?v=step6-sheet-sale-corrections"></script>
+<script src="./js/sheets-sync-ui.js?v=step6-sheet-sync-shortcut"></script>
 </body>
 </html>
