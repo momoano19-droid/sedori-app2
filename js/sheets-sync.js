@@ -43,8 +43,8 @@ window.sedoriSheetsSync = (() => {
     const legacy=normalize(row[listingIdSlot]);
     if (legacy) keys.push(legacy);
     for (const {market,slot} of marketSlots) {
-      const value=normalize(row[slot]);
-      if (value) keys.push(value.startsWith(market+':') ? value : market+':'+value);
+      const ids=marketCellIds(row[slot],market);
+      if (ids) keys.push(...ids.map(id=>market+':'+id));
     }
     return keys;
   }
@@ -65,6 +65,13 @@ window.sedoriSheetsSync = (() => {
   }
 
   const listingIdPattern = /^[A-Za-z0-9_-]{3,100}$/;
+
+  const splitIds = value => normalize(value).split(/[\s,、]+/).filter(Boolean);
+  function marketCellIds(value, market) {
+    if (formulaCell(value)) return null;
+    const ids=splitIds(value).map(id=>id.startsWith(market+':') ? id.slice(market.length+1) : id);
+    return ids.length<=30 && ids.every(id=>listingIdPattern.test(id)) ? [...new Set(ids)] : null;
+  }
 
   function listingIndex(products, marketplaceOnly = false) {
     const index = new Map();
@@ -114,12 +121,14 @@ window.sedoriSheetsSync = (() => {
 
   const resolves = (index,key,id) => index?.get(key)?.size===1 && index.get(key).has(id);
 
-  function identityPlan(product, row, formulas, idColumn, history, listingIds, marketplaceIds) {
+  function identityPlan(product, row, formulas, idColumn, history, listingIds, marketplaceIds, marketFields = [], idOnOtherRow = () => false) {
     const storedId = normalize(row[idColumn]);
     const identifiers = listingKeys(row);
     const matchesId = storedId === product.id || resolves(listingIds,storedId,product.id);
-    const matchesListing = identifiers.length>0 && identifiers.every(id=>resolves(marketplaceIds,id,product.id));
-    if ((identifiers.length && !matchesListing) || [listingIdSlot,...marketSlots.map(field=>field.slot)].some(slot=>formulaCell(formulas[slot]))) {
+    const matchesListing = identifiers.some(id=>resolves(marketplaceIds,id,product.id));
+    const legacy=normalize(row[listingIdSlot]);
+    if ((legacy && !resolves(marketplaceIds,legacy,product.id)) || formulaCell(formulas[listingIdSlot]) ||
+        identifiers.some(key=>marketplaceIds.has(key) && !resolves(marketplaceIds,key,product.id))) {
       return {changes:[],held:['フリマ出品IDが紐付けた商品と一致しません。'],blocked:true};
     }
     if ((!blank(storedId) && !matchesId) || formulaCell(formulas[idColumn])) {
@@ -132,17 +141,35 @@ window.sedoriSheetsSync = (() => {
         (normalize(name) !== normalize(sheetName) && history?.sheetName !== sheetName))) {
       return { changes: [], held: ['シートの商品名と紐付けを確認してください。'], blocked: true };
     }
-    const changes = [], held = [];
+    const changes = [], held = [], imports = {};
     if (idColumn!==null && blank(storedId)) changes.push({column:idColumn,value:product.id});
     if (fillName) changes.push({column:4,value:name});
+    for (const {market,slot} of marketFields) {
+      const sheetIds=marketCellIds(formulas[slot],market);
+      const appIds=product.listingIds?.[market] || [];
+      const conflict=[...appIds,...(sheetIds || [])].some(id=>{
+        const key=market+':'+id;
+        return idOnOtherRow(key) || (marketplaceIds.has(key) && !resolves(marketplaceIds,key,product.id));
+      });
+      if (!sheetIds || conflict ||
+          (sheetIds.length && appIds.length && !sameIds(sheetIds,appIds))) {
+        held.push(market+'IDを確認してください。');
+      } else if (appIds.length && blank(formulas[slot])) {
+        changes.push({column:slot,value:appIds.join('\n')});
+      } else if (sheetIds.length && !appIds.length) {
+        imports[market]=sheetIds;
+      }
+    }
     const shop = String(product.storeName || (product.method === '店舗' ? product.source : '') || '').trim();
     if (shop && normalize(shop) !== normalize(row[10])) {
       if (formulaCell(formulas[10]) || (!blank(row[10]) && row[10] !== history?.lastShop)) {
         held.push('購入ショップに既存の値があります。');
       } else changes.push({column:10,value:shop});
     }
-    return { changes, held, blocked:false, effectiveRow:fillName ? Object.assign([...row],{4:name}) : row, shop };
+    return { changes, held, imports, blocked:false, effectiveRow:fillName ? Object.assign([...row],{4:name}) : row, shop };
   }
+
+  const sameIds = (left,right) => left.length===right.length && left.every(id=>right.includes(id));
 
   function newLinks(tabs, entered, existing, products, index = listingIndex(products), marketplaceIds = listingIndex(products,true)) {
     const occupied = new Map(), linkedProducts = new Map(), byId = new Map(products.map(p=>[p.id,p]));
@@ -151,11 +178,20 @@ window.sedoriSheetsSync = (() => {
       occupied.set(rowKey(range.sheetId,range.startIndex),meta.metadataValue);
       linkedProducts.set(meta.metadataValue,rowKey(range.sheetId,range.startIndex));
     }
+    const sheetIdRows = new Map();
     const resolved = entered.map(entry=>{
       const ids = [];
+      const values=entry.values || [];
+      const key=rowKey(entry.sheetId,entry.row-1);
+      const keys=listingKeys(values);
+      for (const id of keys) {
+        if (!sheetIdRows.has(id)) sheetIdRows.set(id,new Set());
+        sheetIdRows.get(id).add(key);
+      }
       if (entry.id) ids.push(index.get(entry.id));
-      for (const key of listingKeys(entry.values || [])) ids.push(marketplaceIds.get(key));
-      const first=ids[0]?.size===1 ? [...ids[0]][0] : null;
+      const legacy=normalize(values[listingIdSlot]);
+      for (const id of keys) if (id===legacy || marketplaceIds.has(id)) ids.push(marketplaceIds.get(id));
+      const first=occupied.get(key) || (ids[0]?.size===1 ? [...ids[0]][0] : null);
       return {...entry,productId:first && ids.every(group=>group?.size===1 && group.has(first)) ? first : null};
     });
     const frequencies = new Map();
@@ -172,7 +208,7 @@ window.sedoriSheetsSync = (() => {
         blocked.add(key);
       } else if (!occupied.has(key)) links.push(entry);
     }
-    return { links, issues, blocked };
+    return { links, issues, blocked, sheetIdRows };
   }
 
   function plan(product, row, formulas, history, currentDay = today()) {
@@ -274,6 +310,28 @@ window.sedoriSheetsSync = (() => {
         transaction.onabort = () => reject(failure || transaction.error || Error('商品データの処理に失敗しました。'));
       });
     } finally { db.close(); }
+  }
+
+  async function applyListingImports(updates) {
+    if (!updates.length) return [];
+    return productsTransaction('readwrite', (request,store) => {
+      const products=request.result;
+      const byId=new Map(products.map(product=>[product.id,product]));
+      const owners=listingIndex(products,true);
+      return updates.map(({productId, productName, imports})=>{
+        const current=byId.get(productId);
+        if (!current || current.name!==productName || Object.entries(imports).some(([market,ids])=>
+          (current.listingIds?.[market] || []).length || ids.some(id=>owners.has(market+':'+id))
+        )) return null;
+        const updated={...current,listingIds:{...current.listingIds,...imports},updatedAt:new Date().toISOString()};
+        for (const [market,ids] of Object.entries(imports)) {
+          for (const id of ids) owners.set(market+':'+id,new Set([productId]));
+        }
+        store.put(updated);
+        byId.set(productId,updated);
+        return updated;
+      });
+    });
   }
 
   const sameSale = (left,right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -468,5 +526,5 @@ window.sedoriSheetsSync = (() => {
     return { tabs, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells };
   }
 
-  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, createApi };
+  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, createApi };
 })();

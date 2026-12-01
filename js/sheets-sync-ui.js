@@ -207,7 +207,14 @@
       const before=history.get(id);
       const idSlot=layout.idColumn===null ? null : core.productIdSlot;
       const listingSlots=layout.listing.map(field=>field.slot);
-      const identity=idSlot===null && !listingSlots.length ? null : core.identityPlan(product,row,formula,idSlot,before,listingIds,marketplaceIds);
+      const marketFields=core.marketSlots.filter(field=>listingSlots.includes(field.slot));
+      const key=core.rowKey(range.sheetId,range.startIndex);
+      const idOnOtherRow=id=>{
+        const rows=planned.sheetIdRows.get(id);
+        return Boolean(rows && (rows.size>1 || !rows.has(key)));
+      };
+      const identity=idSlot===null && !listingSlots.length ? null :
+        core.identityPlan(product,row,formula,idSlot,before,listingIds,marketplaceIds,marketFields,idOnOtherRow);
       if (identity?.held.length) issues.push(product.name+'／'+identity.held.join(' '));
       if (identity?.blocked) continue;
       const matchedRow=identity?.effectiveRow || row;
@@ -224,15 +231,17 @@
       const outbound=core.sheetSalePlan(product,matchedRow,formula,before,undefined,core.columnName(layout.columns[5]));
       if (outbound.held.length) issues.push(product.name+'／'+outbound.held.join(' '));
       changes.push(...outbound.changes);
-      if (changes.length) writes.push({
+      const imports=identity?.imports;
+      if (changes.length || Object.keys(imports || {}).length) writes.push({
         id,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
+        productName:product.name,imports,
         changes:changes.map(({column,value})=>({column:core.physicalColumn(layout,column),slot:column,value})),
         checks:[...new Set([4,idSlot,...listingSlots,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
           .filter(slot=>slot!==null).map(slot=>[core.physicalColumn(layout,slot),formula[slot]??''])
       });
       if (result.sale) sales.push({id,before:product,sale:result.sale});
     }
-    let written=0, exportedSales=0;
+    let written=0, exportedSales=0, exportedIds=0, importedIds=0;
     for (let start=0;start<writes.length;start+=100) {
       const batch=writes.slice(start,start+100);
       const [checks, liveLinks] = await Promise.all([
@@ -257,6 +266,25 @@
         if (change.slot===6) { history.get(row.id).lastCost=change.value; written++; }
         if (change.slot===5) { history.get(row.id).lastPrice=change.value; exportedSales++; }
         if (change.slot===10) history.get(row.id).lastShop=change.value;
+        if (core.marketSlots.some(field=>field.slot===change.slot)) exportedIds++;
+      }
+      const imports=safe.filter(row=>Object.keys(row.imports || {}).length);
+      const appliedIds=await core.applyListingImports(imports);
+      for (const [index,updated] of appliedIds.entries()) {
+        if (!updated) {
+          issues.push(imports[index].productName+'／出品IDが変更されたか、別の商品に登録されています。');
+          continue;
+        }
+        importedIds+=Object.keys(imports[index].imports).length;
+        const previous=products.find(product=>product.id===updated.id);
+        if ($('product').value===updated.id) {
+          for (const [market,field] of listingFields) {
+            if ($(field).value===(previous?.listingIds?.[market] || []).join('\n')) {
+              $(field).value=(updated.listingIds?.[market] || []).join('\n');
+            }
+          }
+        }
+        products=products.map(product=>product.id===updated.id ? updated : product);
       }
     }
     const applied=await core.applySales(sales);
@@ -266,7 +294,7 @@
     }
     const at=new Date().toISOString();
     localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history]}));
-    report('last',new Date(at).toLocaleString('ja-JP')+'　仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
+    report('last',new Date(at).toLocaleString('ja-JP')+'　仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{const item=document.createElement('li');item.textContent=issue;return item;}));
   }
 
