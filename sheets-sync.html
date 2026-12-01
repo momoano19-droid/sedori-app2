@@ -86,7 +86,7 @@ button:disabled{opacity:.5}
 </section>
 <section id="syncPanel" hidden>
 <h2>同期</h2>
-<p>管理表に入力したIDを照合し、空欄の商品名・仕入金額・購入ショップを補完します。</p>
+<p>紐付け済みの商品は、出品IDを入力した側から、もう一方の空欄に反映します。両方に異なるIDがある場合は要確認に表示します。</p>
 <div class="actions"><button id="sync" type="button">今すぐ同期</button></div>
 <label><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期</label>
 <p id="last" role="status"></p>
@@ -95,7 +95,7 @@ button:disabled{opacity:.5}
 </div>
 </div>
 </main>
-<script src="./js/sheets-sync.js?v=step6-platform-columns"></script>
-<script src="./js/sheets-sync-ui.js?v=step6-iphone-ids"></script>
+<script src="./js/sheets-sync.js?v=step6-listing-id-sync"></script>
+<script src="./js/sheets-sync-ui.js?v=step6-listing-id-sync"></script>
 </body>
 </html>
