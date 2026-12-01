@@ -17,6 +17,49 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="stylesheet" href="./css/style.css?v=reporttabs20261122">
   <link rel="stylesheet" href="./css/pro-nav.css?v=1">
+
+  <style>
+    #calendarWrap .dayCell:not(.empty) {
+      box-sizing: border-box;
+      height: auto;
+      min-height: 58px;
+      padding: 5px 4px;
+      gap: 2px;
+    }
+    #calendarWrap .reportCalendarDayHead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 13px;
+    }
+    #calendarWrap .reportCalendarMark {
+      font-size: 11px;
+      line-height: 1;
+    }
+    #calendarWrap .dayValue {
+      margin-top: auto;
+      font-size: clamp(8px, 2.5vw, 11px);
+      line-height: 1.15;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #calendarWrap .reportCalendarPurchase {
+      align-self: center;
+      border-radius: 8px;
+      padding: 1px 3px;
+      background: #e6eefc;
+      color: #244c92;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    .reportCalendarLegend {
+      margin: 0 0 10px;
+      color: #626b7b;
+      font-size: 12px;
+    }
+  </style>
 </head>
 <body class="proNavPage">
   <div class="container">
@@ -139,12 +182,13 @@
 
       <div id="selectedDayBar" class="selectedDayBar">
         <div class="dayStickyLabel">日付をタップするとここに表示されます</div>
-        <div class="dayStickyValue">その日の合計利益 <strong>-</strong></div>
+        <div class="dayStickyValue">その日の見込み利益 <strong>-</strong></div>
       </div>
     </section>
 
     <section class="card">
       <h2 class="sectionTitle">📅 カレンダー</h2>
+      <p class="reportCalendarLegend">マス内の金額は見込み利益です。日付をタップすると仕入れ金額を確認できます。</p>
       <div id="calendarWrap"></div>
       <div id="reportPurchaseDetail" style="margin-top:12px;overflow-wrap:anywhere;scroll-margin-top:16px" role="status">仕入れ実績を読み込み中…</div>
     </section>
@@ -276,7 +320,7 @@
   </script>
   <script src="./js/purchase-links.js?v=step2c5"></script>
   <script src="./js/purchase-daily.js?v=step4"></script>
-  <script src="./js/report.js?v=step4"></script>
+  <script src="./js/report.js?v=step4-calendar"></script>
   <script src="./js/purchase-report.js?v=step4"></script>
 <nav class="proBottomNav" aria-label="メインメニュー"><a href="./home.html"><span aria-hidden="true">🏠</span><span>ホーム</span></a><a href="./index.html"><span aria-hidden="true">🏬</span><span>店舗</span></a><a href="./inventory.html"><span aria-hidden="true">📦</span><span>仕入・在庫</span></a><a href="./sales.html"><span aria-hidden="true">💰</span><span>売上</span></a><a href="./report.html" aria-current="page"><span aria-hidden="true">📊</span><span>分析</span></a></nav>
 </body>
