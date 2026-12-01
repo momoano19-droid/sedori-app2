@@ -226,39 +226,47 @@ window.sedoriSheetsSync = (() => {
       else if (blank(row[6]) || (money(history?.lastCost) && row[6] === history.lastCost)) cost = product.cost;
       else held.push('シート側に異なる仕入金額があります。');
     }
-    const price = row[5];
-    if (blank(price) || price === product.sale?.price) return { cost, sale, held };
-    if (!money(price) || price === 0) return { cost, sale, held: [...held, '販売金額を確認してください。'] };
-    const saleDay = date(row[1]);
-    if (!saleDay || saleDay > currentDay || (product.date && saleDay < product.date)) {
-      return { cost, sale, held: [...held, '販売日が空欄、または年月日を確定できません。'] };
+    const price=row[5];
+    if (blank(price)) return {cost,held};
+    if (!money(price) || price===0) return {cost,held:[...held,'販売金額を確認してください。']};
+
+    const sheetSale={price};
+    const saleDay=date(row[1]);
+    const platform=normalize(row[2]);
+    const validDate=saleDay && saleDay<=currentDay && (!product.date || saleDay>=product.date);
+    const fee=formulaCell(formulas[7]) && Number.isFinite(row[7]) ? Math.floor(row[7]) : row[7];
+    for (const [field,value,valid,label,raw] of [
+      ['date',saleDay,validDate,'販売日',row[1]],
+      ['platform',platform,[...markets,'Amazon','その他'].includes(platform),'販売先',row[2]],
+      ['fee',fee,money(fee),'手数料',row[7]],
+      ['shipping',row[8],money(row[8]),'送料',row[8]]
+    ]) {
+      if (valid) sheetSale[field]=value;
+      else if (!blank(raw) || !product.sale) held.push(label+'を確認してください。');
     }
+
     if (product.sale) {
-      if (product.sale.date !== saleDay) held.push('アプリとシートで販売日が異なります。');
-      else if (product.sale.price !== history?.lastPrice) held.push('アプリ側に異なる販売金額があります。');
-      else if (!money(row[7]) || !money(row[8]) || row[8] !== product.sale.shipping) {
-        held.push('手数料または送料を確認してください。');
-      } else if (row[7] !== product.sale.fee && row[7] !== Math.floor(price / 10)) {
-        held.push('手数料がアプリの販売記録と異なります。');
-      } else sale = { ...product.sale, price, fee: row[7], feeMode: '手動' };
+      const changes=Object.entries(sheetSale).filter(([field,value])=>
+        product.sale[field]!==value && value!==history?.sheetSale?.[field]
+      );
+      if (changes.length) {
+        sale={...product.sale,...Object.fromEntries(changes)};
+        // Preserve the confirmed fee when the sales figures or marketplace change.
+        if (changes.some(([field])=>['fee','price','platform'].includes(field))) sale.feeMode='手動';
+      }
     } else if (money(history?.lastPrice)) {
       held.push('以前の販売記録がアプリ側にありません。再登録する前に確認してください。');
-    } else if (!money(row[7]) || !money(row[8]) || !['メルカリ','ヤフオク','ラクマ','Amazon','その他'].includes(row[2])) {
-      held.push('販売先・手数料・送料を確認してください。');
-    } else {
-      sale = { date: saleDay, platform: row[2], price, feeMode: '手動', fee: row[7], shipping: row[8],
-        packing: 0, status: '取引完了', previousStatus: product.status === '出品中' ? '出品中' : '未出品' };
+    } else if (Object.keys(sheetSale).length===5) {
+      sale={...sheetSale,feeMode:'手動',packing:0,status:'取引完了',
+        previousStatus:product.status==='出品中' ? '出品中' : '未出品'};
     }
-    return { cost, sale, held };
+    return {cost,sale,held,sheetSale};
   }
 
   function sheetSalePlan(product,row,formulas,history,currentDay=today(),saleColumn="F") {
     const sale=product.sale;
     if (!sale) return {changes:[],held:[]};
-    if (!blank(row[5])) {
-      const matches = row[5]===sale.price && date(row[1])===sale.date && row[2]===sale.platform;
-      return {changes:[],held:row[5]===sale.price && !matches ? ['シートとアプリの販売日または販売先が異なります。'] : []};
-    }
+    if (!blank(row[5])) return {changes:[],held:[]};
     if (money(history?.lastPrice)) return {changes:[],held:['シートの販売金額が削除されています。再反映する前に確認してください。']};
     if (!date(sale.date) || sale.date>currentDay || (product.date && sale.date<product.date) ||
         !money(sale.price) || !sale.price || !money(sale.shipping) || !money(sale.fee) ||
@@ -417,7 +425,7 @@ window.sedoriSheetsSync = (() => {
       const byId = new Map(request.result.map(product => [product.id,product]));
       return updates.map(({before, sale}) => {
         const current = byId.get(before.id);
-        if (!current || current.date !== before.date || !sameSale(current.sale,before.sale)) return false;
+        if (!current || current.name!==before.name || current.date !== before.date || !sameSale(current.sale,before.sale)) return false;
         store.put({ ...current, status:'販売済', sale, updatedAt:new Date().toISOString() });
         return true;
       });

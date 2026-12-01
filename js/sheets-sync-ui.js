@@ -251,6 +251,7 @@
       if (row[6]===product.cost) checkpoint.lastCost=product.cost;
       if (identity?.shop && core.normalize(row[10])===core.normalize(identity.shop)) checkpoint.lastShop=row[10];
       if (row[5]===product.sale?.price && product.sale) checkpoint.lastPrice=row[5];
+      if (result.sheetSale && !result.sale && product.sale) checkpoint.sheetSale=result.sheetSale;
       history.set(id,checkpoint);
       const changes=identity?.changes.slice() || [];
       if (result.cost!==undefined) changes.push({column:6,value:result.cost});
@@ -258,20 +259,24 @@
       if (outbound.held.length) issues.push(product.name+'／'+outbound.held.join(' '));
       changes.push(...outbound.changes);
       const imports=identity?.imports;
-      if (changes.length || Object.keys(imports || {}).length) writes.push({
+      const saleSlots=[1,2,5,7,8];
+      if (changes.length || result.sale || Object.keys(imports || {}).length) writes.push({
         id,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
         productName:product.name,imports,
+        saleUpdate:result.sale && {id,before:product,sale:result.sale,sheetSale:result.sheetSale},
+        saleValues:result.sale && saleSlots.map(slot=>[core.physicalColumn(layout,slot),row[slot]??'']),
         changes:changes.map(({column,value})=>({column:core.physicalColumn(layout,column),slot:column,value})),
-        checks:[...new Set([4,idSlot,...listingSlots,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
+        checks:[...new Set([4,idSlot,...listingSlots,...(outbound.changes.length || result.sale ? saleSlots : []),...changes.map(change=>change.column)])]
           .filter(slot=>slot!==null).map(slot=>[core.physicalColumn(layout,slot),formula[slot]??''])
       });
-      if (result.sale) sales.push({id,before:product,sale:result.sale});
     }
     let written=0, exportedSales=0, exportedIds=0, importedIds=0;
     for (let start=0;start<writes.length;start+=100) {
       const batch=writes.slice(start,start+100);
-      const [checks, liveLinks] = await Promise.all([
-        api.lookup(batch.map(row=>row.id),'FORMULA'), api.linkRows()
+      const saleIds=batch.filter(row=>row.saleUpdate).map(row=>row.id);
+      const [checks, liveLinks, liveSaleValues] = await Promise.all([
+        api.lookup(batch.map(row=>row.id),'FORMULA'), api.linkRows(),
+        api.lookup(saleIds,'UNFORMATTED_VALUE')
       ]);
       const currentLinks = new Map(liveLinks.map(link=>[link.metadataId,link]));
       const safe=batch.filter(row=>{
@@ -279,7 +284,9 @@
         const location=link?.location?.dimensionRange;
         return current && link?.metadataValue===row.productId && location?.sheetId===row.sheetId &&
           location.startIndex===row.rowIndex && location.endIndex===row.rowIndex+1 &&
-          row.checks.every(([column,value])=>(current[column]??'')===value);
+          row.checks.every(([column,value])=>(current[column]??'')===value) &&
+          (!row.saleUpdate || (liveSaleValues.has(row.id) &&
+            row.saleValues.every(([column,value])=>(liveSaleValues.get(row.id)[column]??'')===value)));
       });
       if (safe.length!==batch.length) issues.push('同期中に変わったシート行があります。次回の同期で再確認します。');
       if (!safe.length) continue;
@@ -295,6 +302,7 @@
         if (core.marketSlots.some(field=>field.slot===change.slot)) exportedIds++;
       }
       const imports=safe.filter(row=>Object.keys(row.imports || {}).length);
+      sales.push(...safe.filter(row=>row.saleUpdate).map(row=>row.saleUpdate));
       const appliedIds=await core.applyListingImports(imports);
       for (const [index,updated] of appliedIds.entries()) {
         if (!updated) {
@@ -315,8 +323,11 @@
     }
     const applied=await core.applySales(sales);
     for (const [index, update] of sales.entries()) {
-      if (applied[index]) history.get(update.id).lastPrice=update.sale.price;
-      else issues.push(update.before.name+'／同期中に販売記録が変わりました。');
+      if (applied[index]) {
+        const checkpoint=history.get(update.id);
+        checkpoint.sheetSale=update.sheetSale;
+        if (update.sheetSale.price===update.sale.price) checkpoint.lastPrice=update.sale.price;
+      } else issues.push(update.before.name+'／同期中に販売記録が変わりました。');
     }
     let added=0;
     if (addListed) {
