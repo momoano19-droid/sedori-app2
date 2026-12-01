@@ -126,8 +126,13 @@ function yen(n) {
   return `${Number(n || 0).toLocaleString()}円`;
 }
 
-function shortMoney(n) {
-  return String(Number(n || 0));
+function shortMoney(amount) {
+  if (Math.abs(amount) >= 1000000) {
+    return new Intl.NumberFormat("ja-JP", {
+      notation: "compact", maximumFractionDigits: 1
+    }).format(amount) + "円";
+  }
+  return yen(amount);
 }
 
 function safeDivide(a, b) {
@@ -2178,7 +2183,7 @@ function renderSelectedDayBar(dayStr, info) {
   if (!dayStr) {
     bar.innerHTML = `
       <div class="dayStickyLabel">日付をタップするとここに表示されます</div>
-      <div class="dayStickyValue">その日の合計利益 <strong>-</strong></div>
+      <div class="dayStickyValue">その日の見込み利益 <strong>-</strong></div>
     `;
     return;
   }
@@ -2186,7 +2191,7 @@ function renderSelectedDayBar(dayStr, info) {
   const profit = Number(info?.profit || 0);
 
   bar.innerHTML = `
-    <div class="dayStickyLabel">${escapeHtml(dayStr)} の合計利益</div>
+    <div class="dayStickyLabel">${escapeHtml(dayStr)} の見込み利益</div>
     <div class="dayStickyValue"><strong>${escapeHtml(yen(profit))}</strong></div>
   `;
 }
@@ -2247,22 +2252,22 @@ function renderCalendar(targetMonth, dailyStats) {
 
     let valueText = "-";
     if (hasProfit) valueText = shortMoney(profit);
-    else if (hasVisitOnly) valueText = "0";
+    else if (hasVisitOnly) valueText = yen(0);
 
-    const markHtml = isTrophy
-      ? `<div class="dayMark trophy">🏆</div>`
-      : isParty
-        ? `<div class="dayMark party">🎉</div>`
-        : "";
+    const markHtml = isTrophy || isParty
+      ? `<span class="reportCalendarMark" aria-hidden="true">${isTrophy ? "🏆" : "🎉"}</span>`
+      : "";
 
     const purchase = ledger?.day(ds);
     const purchaseTag = purchase && (purchase.count || purchase.unlinked)
-      ? `<div style="font-size:10px;color:#185991;line-height:1.25">仕入</div>`
+      ? '<span class="reportCalendarPurchase">仕入</span>'
       : "";
     html += `
       <div class="${cls}" onclick="handleDayTap('${ds}')">
-        <div class="dayNum">${day}</div>
-        ${markHtml}
+        <div class="reportCalendarDayHead">
+          <span class="dayNum">${day}</span>
+          ${markHtml}
+        </div>
         <div class="dayValue">${escapeHtml(valueText)}</div>
         ${purchaseTag}
       </div>
