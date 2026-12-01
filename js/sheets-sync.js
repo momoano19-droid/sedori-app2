@@ -2,6 +2,7 @@
 
 window.sedoriSheetsSync = (() => {
   const idHeading = '商品ID';
+  const listingHeading = 'フリマ出品ID';
   const nameKey = 'sedori_gps_product_id_v1';
   const headings = ['掲載日','販売日','販売先','商品状態','商品名','販売金額','仕入金額','手数料','送料','合計仕入値','購入ショップ'];
   const money = value => Number.isSafeInteger(value) && value >= 0;
@@ -12,6 +13,27 @@ window.sedoriSheetsSync = (() => {
       name = String.fromCharCode(65 + (n - 1) % 26) + name;
     }
     return name;
+  }
+  // Canonical field order stays stable when the Sheet columns move.
+  const productIdSlot = headings.length;
+  const listingIdSlot = productIdSlot + 1;
+  function sheetLayout(header) {
+    const columns = headings.map(label => header.indexOf(label));
+    if (columns.some((index,slot) => index<0 || header.lastIndexOf(headings[slot])!==index)) return null;
+    const idColumn = header.indexOf(idHeading), listingColumn = header.indexOf(listingHeading);
+    if (header.lastIndexOf(idHeading)!==idColumn || header.lastIndexOf(listingHeading)!==listingColumn) return null;
+    return { columns, idColumn:idColumn<0 ? null : idColumn, listingColumn:listingColumn<0 ? null : listingColumn };
+  }
+  function sheetRecord(row,layout) {
+    const result = layout.columns.map(column=>row[column]);
+    if (layout.idColumn!==null) result[productIdSlot]=row[layout.idColumn];
+    if (layout.listingColumn!==null) result[listingIdSlot]=row[layout.listingColumn];
+    return result;
+  }
+  function physicalColumn(layout,slot) {
+    if (slot===productIdSlot) return layout.idColumn;
+    if (slot===listingIdSlot) return layout.listingColumn;
+    return layout.columns[slot];
   }
   const rowKey = (sheetId, rowIndex) => sheetId + ':' + rowIndex;
   const formulaCell = value => typeof value === 'string' && value.startsWith('=');
@@ -32,14 +54,14 @@ window.sedoriSheetsSync = (() => {
   const markets = ['メルカリ','ヤフオク','ラクマ'];
   const listingIdPattern = /^[A-Za-z0-9_-]{3,100}$/;
 
-  function listingIndex(products) {
+  function listingIndex(products, marketplaceOnly = false) {
     const index = new Map();
     const add = (key, id) => {
       if (!index.has(key)) index.set(key, new Set());
       index.get(key).add(id);
     };
     for (const product of products) {
-      add(product.id,product.id);
+      if (!marketplaceOnly) add(product.id,product.id);
       for (const market of markets) for (const value of product.listingIds?.[market] || []) {
         add(value,product.id);
         add(market+':'+value,product.id);
@@ -80,21 +102,26 @@ window.sedoriSheetsSync = (() => {
 
   const resolves = (index,key,id) => index?.get(key)?.size===1 && index.get(key).has(id);
 
-  function identityPlan(product, row, formulas, idColumn, history, listingIds) {
-    const storedId = row[idColumn];
+  function identityPlan(product, row, formulas, idColumn, history, listingIds, marketplaceIds) {
+    const storedId = normalize(row[idColumn]);
+    const listingId = normalize(row[listingIdSlot]);
     const matchesId = storedId === product.id || resolves(listingIds,storedId,product.id);
+    const matchesListing = resolves(marketplaceIds,listingId,product.id);
+    if ((listingId && !matchesListing) || formulaCell(formulas[listingIdSlot])) {
+      return {changes:[],held:['フリマ出品IDが紐付けた商品と一致しません。'],blocked:true};
+    }
     if ((!blank(storedId) && !matchesId) || formulaCell(formulas[idColumn])) {
       return { changes: [], held: ['商品IDが紐付けた商品と一致しません。'], blocked: true };
     }
     const name = typeof product.name === 'string' ? product.name.trim() : '';
     const sheetName = row[4];
-    const fillName = blank(sheetName) && matchesId && !formulaCell(formulas[4]) && name;
+    const fillName = blank(sheetName) && (matchesId || matchesListing) && !formulaCell(formulas[4]) && name;
     if (!fillName && (!name || blank(sheetName) ||
         (normalize(name) !== normalize(sheetName) && history?.sheetName !== sheetName))) {
       return { changes: [], held: ['シートの商品名と紐付けを確認してください。'], blocked: true };
     }
     const changes = [], held = [];
-    if (blank(storedId)) changes.push({column:idColumn,value:product.id});
+    if (idColumn!==null && blank(storedId)) changes.push({column:idColumn,value:product.id});
     if (fillName) changes.push({column:4,value:name});
     const shop = String(product.storeName || (product.method === '店舗' ? product.source : '') || '').trim();
     if (shop && normalize(shop) !== normalize(row[10])) {
@@ -105,7 +132,7 @@ window.sedoriSheetsSync = (() => {
     return { changes, held, blocked:false, effectiveRow:fillName ? Object.assign([...row],{4:name}) : row, shop };
   }
 
-  function newLinks(tabs, entered, existing, products, index = listingIndex(products)) {
+  function newLinks(tabs, entered, existing, products, index = listingIndex(products), marketplaceIds = listingIndex(products,true)) {
     const occupied = new Map(), linkedProducts = new Map(), byId = new Map(products.map(p=>[p.id,p]));
     for (const meta of existing) {
       const range = meta.location.dimensionRange;
@@ -113,8 +140,11 @@ window.sedoriSheetsSync = (() => {
       linkedProducts.set(meta.metadataValue,rowKey(range.sheetId,range.startIndex));
     }
     const resolved = entered.map(entry=>{
-      const ids=index.get(entry.id);
-      return {...entry,productId:ids?.size===1 ? [...ids][0] : null};
+      const ids = [];
+      if (entry.id) ids.push(index.get(entry.id));
+      if (entry.listingId) ids.push(marketplaceIds.get(entry.listingId));
+      const first=ids[0]?.size===1 ? [...ids[0]][0] : null;
+      return {...entry,productId:first && ids.every(group=>group?.size===1 && group.has(first)) ? first : null};
     });
     const frequencies = new Map();
     for (const {productId} of resolved) if(productId) frequencies.set(productId,(frequencies.get(productId)||0)+1);
@@ -126,7 +156,7 @@ window.sedoriSheetsSync = (() => {
       if (frequencies.get(productId)>1 || (occupied.has(key) && occupied.get(key)!==productId) ||
           (linkedProducts.has(productId) && linkedProducts.get(productId)!==key) || !product) {
         const tab=tabs.find(t=>t.sheetId===entry.sheetId);
-        issues.push((tab?.title || '月シート')+' '+entry.row+'行／商品IDが重複しているか、アプリの商品を確認できません。');
+        issues.push((tab?.title || '月シート')+' '+entry.row+'行／入力したIDが未登録、重複、または別の商品を指しています。');
         blocked.add(key);
       } else if (!occupied.has(key)) links.push(entry);
     }
@@ -171,7 +201,7 @@ window.sedoriSheetsSync = (() => {
     return { cost, sale, held };
   }
 
-  function sheetSalePlan(product,row,formulas,history,currentDay=today()) {
+  function sheetSalePlan(product,row,formulas,history,currentDay=today(),saleColumn="F") {
     const sale=product.sale;
     if (!sale) return {changes:[],held:[]};
     if (!blank(row[5])) {
@@ -189,7 +219,8 @@ window.sedoriSheetsSync = (() => {
     if (!blank(row[2]) && row[2]!==sale.platform && !preset) return {changes:[],held:['シートの販売先が異なります。']};
     if (!blank(row[8]) && row[8]!==sale.shipping) return {changes:[],held:['シートの送料が異なります。']};
     const feeFormula=formulaCell(formulas[7]);
-    const expectedFeeFormula = /^=IF\(F(\d+)="","",F\1\*10%\)$/i.test(String(formulas[7] || '').replace(/\s/g,''));
+    const tenPercent = new RegExp('^=IF\\('+saleColumn+'(\\d+)="","",'+saleColumn+'\\1\\*10%\\)$','i');
+    const expectedFeeFormula = tenPercent.test(String(formulas[7] || '').replace(/\s/g,''));
     if ((feeFormula && (!expectedFeeFormula || sale.fee!==sale.price/10)) ||
         (!feeFormula && !blank(row[7]) && row[7]!==sale.fee)) {
       return {changes:[],held:['シートの手数料とアプリの手数料を確認してください。']};
@@ -285,7 +316,7 @@ window.sedoriSheetsSync = (() => {
       return (data.matchedDeveloperMetadata || []).map(match=>match.developerMetadata);
     }
     async function ranges(tab) {
-      const data = await request('/values/'+encodeURIComponent(quote(tab.title)+'!A3:K'+tab.gridProperties.rowCount)+'?valueRenderOption=UNFORMATTED_VALUE',undefined,'月シートの行の取得');
+      const data = await request('/values/'+encodeURIComponent(quote(tab.title)+'!A3:'+columnName(tab.gridProperties.columnCount-1)+tab.gridProperties.rowCount)+'?valueRenderOption=UNFORMATTED_VALUE',undefined,'月シートの行の取得');
       return data.values || [];
     }
     async function layout(tabs) {
@@ -296,45 +327,57 @@ window.sedoriSheetsSync = (() => {
         for (const tab of group) params.append('ranges',quote(tab.title)+'!A3:'+columnName(tab.gridProperties.columnCount-1)+'3');
         const result=await request('/values:batchGet?'+params,undefined,'月シートの見出しの確認');
         for (const [index, range] of (result.valueRanges || []).entries()) {
-          const header=range.values?.[0] || [];
-          const ids=header.flatMap((value,column)=>value===idHeading?[column]:[]);
-          if (headings.every((label,column)=>header[column]===label) && ids.length<=1 && (ids[0]===undefined || ids[0]>=11)) {
-            layouts.set(group[index].sheetId,{idColumn:ids[0] ?? null});
-          }
+          const layout=sheetLayout(range.values?.[0] || []);
+          if (layout && group[index]) layouts.set(group[index].sheetId,layout);
         }
       }
       return layouts;
     }
 
-    function prepareIdColumn(tab) {
-      const sheetId=tab.sheetId, column=tab.gridProperties.columnCount;
+    function prepareIdColumns(tab, layout) {
+      const sheetId=tab.sheetId, first=tab.gridProperties.columnCount;
+      const labels=[layout.idColumn===null?idHeading:null,layout.listingColumn===null?listingHeading:null].filter(Boolean);
+      const end=first+labels.length;
       return request(':batchUpdate',{requests:[
-        {appendDimension:{sheetId,dimension:'COLUMNS',length:1}},
-        {updateCells:{start:{sheetId,rowIndex:2,columnIndex:column},
-          rows:[{values:[{userEnteredValue:{stringValue:idHeading},userEnteredFormat:{textFormat:{bold:true}}}]}],
+        {appendDimension:{sheetId,dimension:'COLUMNS',length:labels.length}},
+        {updateCells:{start:{sheetId,rowIndex:2,columnIndex:first},
+          rows:[{values:labels.map(label=>({userEnteredValue:{stringValue:label},userEnteredFormat:{textFormat:{bold:true}}}))}],
           fields:'userEnteredValue,userEnteredFormat.textFormat.bold'}},
-        {repeatCell:{range:{sheetId,startRowIndex:3,startColumnIndex:column,endColumnIndex:column+1},
-          cell:{userEnteredFormat:{numberFormat:{type:'TEXT'}}},fields:'userEnteredFormat.numberFormat'}}
+        {repeatCell:{range:{sheetId,startRowIndex:3,startColumnIndex:first,endColumnIndex:end},
+          cell:{userEnteredFormat:{numberFormat:{type:'TEXT'}}},fields:'userEnteredFormat.numberFormat'}},
+        {updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:first,endIndex:end},properties:{pixelSize:190},fields:'pixelSize'}}
       ]},'商品ID欄の追加');
     }
 
     async function readIds(tabs, layouts) {
-      const ids=[];
-      for (let start=0; start<tabs.length; start+=35) {
-        const group=tabs.slice(start,start+35);
+      const rows=new Map(), columns=[];
+      for (const tab of tabs) {
+        const layout=layouts.get(tab.sheetId);
+        if (layout.idColumn!==null) columns.push({tab,index:layout.idColumn,field:'id'});
+        if (layout.listingColumn!==null) columns.push({tab,index:layout.listingColumn,field:'listingId'});
+      }
+      for (let start=0; start<columns.length; start+=35) {
+        const group=columns.slice(start,start+35);
         const params=new URLSearchParams({valueRenderOption:'FORMULA',majorDimension:'COLUMNS'});
-        for (const tab of group) {
-          const column=columnName(layouts.get(tab.sheetId).idColumn);
+        for (const {tab,index} of group) {
+          const column=columnName(index);
           params.append('ranges',quote(tab.title)+'!'+column+'4:'+column+tab.gridProperties.rowCount);
         }
         const result=await request('/values:batchGet?'+params,undefined,'商品ID欄の読み込み');
         for (const [index,range] of (result.valueRanges || []).entries()) {
+          const {tab,field}=group[index];
           for (const [offset,value] of (range.values?.[0] || []).entries()) {
-            if (!blank(value)) ids.push({sheetId:group[index].sheetId,row:offset+4,id:String(value).trim()});
+            if (blank(value)) continue;
+            const id=normalize(value);
+            if (!id) continue;
+            const key=rowKey(tab.sheetId,offset+3);
+            const row=rows.get(key) || {sheetId:tab.sheetId,row:offset+4};
+            row[field]=id;
+            rows.set(key,row);
           }
         }
       }
-      return ids;
+      return [...rows.values()];
     }
 
     async function checkNewLinks(entries,tabs,layouts,products) {
@@ -345,15 +388,18 @@ window.sedoriSheetsSync = (() => {
         const group=entries.slice(start,start+35);
         const params=new URLSearchParams({valueRenderOption:'FORMULA'});
         for (const entry of group) {
-          const tab=bySheet.get(entry.sheetId), column=columnName(layouts.get(entry.sheetId).idColumn);
+          const tab=bySheet.get(entry.sheetId), layout=layouts.get(entry.sheetId);
+          const column=columnName(Math.max(layout.idColumn ?? -1,layout.listingColumn ?? -1,layout.columns[4]));
           params.append('ranges',quote(tab.title)+'!A'+entry.row+':'+column+entry.row);
         }
         const result=await request('/values:batchGet?'+params,undefined,'入力された商品IDの確認');
         for (const [index,entry] of group.entries()) {
           const row=result.valueRanges?.[index]?.values?.[0] || [];
-          const column=layouts.get(entry.sheetId).idColumn;
+          const fields=sheetRecord(row,layouts.get(entry.sheetId));
           const product=byId.get(entry.productId);
-          if (row[column]===entry.id && (blank(row[4]) || normalize(row[4])===normalize(product.name))) checks.push(entry);
+          if (normalize(fields[productIdSlot])===(entry.id || '') &&
+              normalize(fields[listingIdSlot])===(entry.listingId || '') &&
+              (blank(fields[4]) || normalize(fields[4])===normalize(product.name))) checks.push(entry);
           else issues.push(bySheet.get(entry.sheetId).title+' '+entry.row+'行／商品名または商品IDを確認してください。');
         }
       }
@@ -406,8 +452,8 @@ window.sedoriSheetsSync = (() => {
       const result = await request(':batchUpdate',{requests},'管理表への書き込み');
       return {totalUpdatedCells:result.replies?.length ?? 0};
     }
-    return { tabs, linkRows, ranges, layout, prepareIdColumn, readIds, checkNewLinks, linkMany, lookup, writeCells };
+    return { tabs, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells };
   }
 
-  return { plan, sheetSalePlan, identityPlan, newLinks, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, createApi };
+  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, listingIdSlot, columnName, identityPlan, newLinks, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, createApi };
 })();

@@ -52,8 +52,12 @@
     const tab=tabs.find(t=>String(t.sheetId)===$('tab').value);
     if (!tab) return;
     const grid=await api.ranges(tab);
-    if (!core.headings.every((value,index)=>grid[0]?.[index]===value)) throw Error('この月シートの見出しが管理表の形式と一致しません。');
-    visibleRows=grid.slice(1).flatMap((row,index)=>typeof row[4]==='string' && row[4].trim() ? [{row:index+4,label:row[4]}] : []);
+    const layout=core.sheetLayout(grid[0] || []);
+    if (!layout) throw Error('この月シートの見出しが管理表の形式と一致しません。');
+    visibleRows=grid.slice(1).flatMap((row,index)=>{
+      const name=row[layout.columns[4]];
+      return typeof name==='string' && name.trim() ? [{row:index+4,label:name}] : [];
+    });
     options($('row'),visibleRows.map(row=>[row.row,row.row+'行目　'+row.label]));
   }
   $('query').oninput=productOptions;
@@ -84,10 +88,10 @@
     if (!tab) throw Error('対象の月シートを選んでください。');
     const layout=(await api.layout([tab])).get(tab.sheetId);
     if (!layout) throw Error('管理表の見出しを確認してください。');
-    if (layout.idColumn!==null) { report('pair',tab.title+'に「商品ID」欄があります。');return; }
-    if (!confirm(tab.title+'の右端に「商品ID」欄を追加しますか？')) return;
-    await api.prepareIdColumn(tab);
-    report('pair',tab.title+'の右端に「商品ID」欄を追加しました。');
+    if (layout.idColumn!==null && layout.listingColumn!==null) { report('pair',tab.title+'に2つのID欄があります。');return; }
+    if (!confirm(tab.title+'の右端に不足しているID欄を追加しますか？')) return;
+    await api.prepareIdColumns(tab,layout);
+    report('pair',tab.title+'にID欄を用意しました。');
   });
   $('tab').onchange=()=>run('pair',readTab);
   $('disconnect').onclick=()=>{disconnect();report('status','接続を終了しました。');};
@@ -138,7 +142,8 @@
     const product=(await core.readProducts()).find(p=>p.id===$('product').value);
     if (!tab || !row || !product) throw Error('商品、月シート、行を選んでください。');
     const grid=await api.ranges(tab);
-    if (!core.headings.every((value,index)=>grid[0]?.[index]===value) || grid[row.row-3]?.[4]!==row.label) {
+    const layout=core.sheetLayout(grid[0] || []);
+    if (!layout || grid[row.row-3]?.[layout.columns[4]]!==row.label) {
       throw Error('シートが変更されました。月シートを選び直してください。');
     }
     if ((await api.linkRows()).some(link=>link.metadataValue===product.id ||
@@ -155,10 +160,11 @@
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
     const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
     const layouts=await api.layout(books);
-    const readyTabs=books.filter(tab=>layouts.get(tab.sheetId)?.idColumn!=null);
+    const readyTabs=books.filter(tab=>{const layout=layouts.get(tab.sheetId);return layout && (layout.idColumn!==null || layout.listingColumn!==null);});
     const typed=await api.readIds(readyTabs,layouts);
     const listingIds=core.listingIndex(local);
-    const planned=core.newLinks(books,typed,initialLinks,local,listingIds);
+    const marketplaceIds=core.listingIndex(local,true);
+    const planned=core.newLinks(books,typed,initialLinks,local,listingIds,marketplaceIds);
     const checked=await api.checkNewLinks(planned.links,readyTabs,layouts,local);
     for (let start=0;start<checked.checks.length;start+=100) await api.linkMany(checked.checks.slice(start,start+100));
     const linked=checked.checks.length ? await api.linkRows() : initialLinks;
@@ -179,14 +185,17 @@
     }
     const issues=[...planned.issues,...checked.issues], writes=[], sales=[];
     for (const meta of linked) {
-      const id=meta.metadataId, product=byId.get(meta.metadataValue), row=values.get(id), formula=formulas.get(id);
+      const id=meta.metadataId, product=byId.get(meta.metadataValue), sheetRow=values.get(id), sheetFormula=formulas.get(id);
       const range=meta.location?.dimensionRange, layout=layouts.get(range?.sheetId);
-      if (!product || !row || !formula || !layout || conflicts.has(meta.metadataValue) ||
+      if (!product || !sheetRow || !sheetFormula || !layout || conflicts.has(meta.metadataValue) ||
           planned.blocked.has(core.rowKey(range.sheetId,range.startIndex))) {
         issues.push((product?.name || '商品未確認')+'／紐付け先を確認してください。'); continue;
       }
+      const row=core.sheetRecord(sheetRow,layout), formula=core.sheetRecord(sheetFormula,layout);
       const before=history.get(id);
-      const identity=layout.idColumn===null ? null : core.identityPlan(product,row,formula,layout.idColumn,before,listingIds);
+      const idSlot=layout.idColumn===null ? null : core.productIdSlot;
+      const listingSlot=layout.listingColumn===null ? null : core.listingIdSlot;
+      const identity=idSlot===null && listingSlot===null ? null : core.identityPlan(product,row,formula,idSlot,before,listingIds,marketplaceIds);
       if (identity?.held.length) issues.push(product.name+'／'+identity.held.join(' '));
       if (identity?.blocked) continue;
       const matchedRow=identity?.effectiveRow || row;
@@ -200,13 +209,14 @@
       history.set(id,checkpoint);
       const changes=identity?.changes.slice() || [];
       if (result.cost!==undefined) changes.push({column:6,value:result.cost});
-      const outbound=core.sheetSalePlan(product,matchedRow,formula,before);
+      const outbound=core.sheetSalePlan(product,matchedRow,formula,before,undefined,core.columnName(layout.columns[5]));
       if (outbound.held.length) issues.push(product.name+'／'+outbound.held.join(' '));
       changes.push(...outbound.changes);
       if (changes.length) writes.push({
-        id,changes,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
-        checks:[...new Set([4,layout.idColumn,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
-          .filter(column=>column!==null).map(column=>[column,formula[column]??''])
+        id,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
+        changes:changes.map(({column,value})=>({column:core.physicalColumn(layout,column),slot:column,value})),
+        checks:[...new Set([4,idSlot,listingSlot,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
+          .filter(slot=>slot!==null).map(slot=>[core.physicalColumn(layout,slot),formula[slot]??''])
       });
       if (result.sale) sales.push({id,before:product,sale:result.sale});
     }
@@ -232,9 +242,9 @@
         continue;
       }
       for (const row of safe) for (const change of row.changes) {
-        if (change.column===6) { history.get(row.id).lastCost=change.value; written++; }
-        if (change.column===5) { history.get(row.id).lastPrice=change.value; exportedSales++; }
-        if (change.column===10) history.get(row.id).lastShop=change.value;
+        if (change.slot===6) { history.get(row.id).lastCost=change.value; written++; }
+        if (change.slot===5) { history.get(row.id).lastPrice=change.value; exportedSales++; }
+        if (change.slot===10) history.get(row.id).lastShop=change.value;
       }
     }
     const applied=await core.applySales(sales);
