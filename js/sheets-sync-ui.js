@@ -204,7 +204,7 @@
       if (outbound.held.length) issues.push(product.name+'／'+outbound.held.join(' '));
       changes.push(...outbound.changes);
       if (changes.length) writes.push({
-        id,changes,
+        id,changes,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
         checks:[...new Set([4,layout.idColumn,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
           .filter(column=>column!==null).map(column=>[column,formula[column]??''])
       });
@@ -213,10 +213,16 @@
     let written=0, exportedSales=0;
     for (let start=0;start<writes.length;start+=100) {
       const batch=writes.slice(start,start+100);
-      const checks=await api.lookup(batch.map(row=>row.id),'FORMULA');
+      const [checks, liveLinks] = await Promise.all([
+        api.lookup(batch.map(row=>row.id),'FORMULA'), api.linkRows()
+      ]);
+      const currentLinks = new Map(liveLinks.map(link=>[link.metadataId,link]));
       const safe=batch.filter(row=>{
-        const current=checks.get(row.id);
-        return current && row.checks.every(([column,value])=>(current[column]??'')===value);
+        const current=checks.get(row.id), link=currentLinks.get(row.id);
+        const location=link?.location?.dimensionRange;
+        return current && link?.metadataValue===row.productId && location?.sheetId===row.sheetId &&
+          location.startIndex===row.rowIndex && location.endIndex===row.rowIndex+1 &&
+          row.checks.every(([column,value])=>(current[column]??'')===value);
       });
       if (safe.length!==batch.length) issues.push('同期中に変わったシート行があります。次回の同期で再確認します。');
       if (!safe.length) continue;

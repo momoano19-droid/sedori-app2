@@ -377,12 +377,34 @@ window.sedoriSheetsSync = (() => {
       }
       return rows;
     }
-    function writeCells(rows) {
-      return request('/values:batchUpdateByDataFilter',{valueInputOption:'RAW',data:rows.map(({id,changes})=>{
-        const values=Array(Math.max(...changes.map(change=>change.column))+1).fill(null);
-        for (const {column,value} of changes) values[column]=value;
-        return {dataFilter:filter(id),values:[values]};
-      })},'管理表への書き込み');
+    async function writeCells(rows) {
+      const requests = [];
+      const seen = new Set();
+      for (const row of rows) {
+        if (!Number.isInteger(row.sheetId) || row.sheetId < 0 ||
+            !Number.isInteger(row.rowIndex) || row.rowIndex < 3) {
+          throw Error('書き込み先のシート行を特定できません。');
+        }
+        for (const {column,value} of row.changes) {
+          const key = row.sheetId + ':' + row.rowIndex + ':' + column;
+          if (seen.has(key) || !Number.isInteger(column) || column < 0) {
+            throw Error('同じセルへの更新が重複しているか、列を特定できません。');
+          }
+          seen.add(key);
+          let userEnteredValue;
+          if (typeof value === 'string') userEnteredValue = {stringValue:value};
+          else if (Number.isFinite(value)) userEnteredValue = {numberValue:value};
+          else throw Error('書き込む値を確認してください。');
+          requests.push({updateCells:{
+            start:{sheetId:row.sheetId,rowIndex:row.rowIndex,columnIndex:column},
+            rows:[{values:[{userEnteredValue}]}],
+            fields:'userEnteredValue'
+          }});
+        }
+      }
+      if (!requests.length) return {totalUpdatedCells:0};
+      const result = await request(':batchUpdate',{requests},'管理表への書き込み');
+      return {totalUpdatedCells:result.replies?.length ?? 0};
     }
     return { tabs, linkRows, ranges, layout, prepareIdColumn, readIds, checkNewLinks, linkMany, lookup, writeCells };
   }
