@@ -16,6 +16,7 @@ const LOG_KEYS = [
 
 let selectedMonth = null;
 let selectedDay = null;
+let reportPurchaseProducts = null;
 let selectedRangeMode = "month"; // month | 3m | 6m | 12m | total
 let selectedPrefName = "";
 let selectedPrefStoreSort = "expected"; // expected | rate | profit
@@ -178,7 +179,9 @@ function getStoreMap(stores) {
 }
 
 function getAvailableMonths(logs) {
-  const months = [...new Set(logs.map(l => ym(l.date)).filter(Boolean))]
+  const purchaseDates = (reportPurchaseProducts || []).map(product => product.date)
+    .filter(date => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date));
+  const months = [...new Set([...logs.map(l => l.date), ...purchaseDates].map(ym).filter(Boolean))]
     .sort()
     .reverse();
 
@@ -2203,6 +2206,7 @@ function renderCalendar(targetMonth, dailyStats) {
     selectedDay = today.startsWith(targetMonth) ? today : `${targetMonth}-01`;
   }
 
+  const ledger = reportPurchaseProducts && window.sedoriPurchaseDaily.build(reportPurchaseProducts);
   let html = `<div class="calendarGrid">`;
 
   dowNames.forEach(d => {
@@ -2251,11 +2255,16 @@ function renderCalendar(targetMonth, dailyStats) {
         ? `<div class="dayMark party">🎉</div>`
         : "";
 
+    const purchase = ledger?.day(ds);
+    const purchaseTag = purchase && (purchase.count || purchase.unlinked)
+      ? `<div style="font-size:10px;color:#185991;line-height:1.25">仕入</div>`
+      : "";
     html += `
       <div class="${cls}" onclick="handleDayTap('${ds}')">
         <div class="dayNum">${day}</div>
         ${markHtml}
         <div class="dayValue">${escapeHtml(valueText)}</div>
+        ${purchaseTag}
       </div>
     `;
   }
@@ -2264,6 +2273,8 @@ function renderCalendar(targetMonth, dailyStats) {
   wrap.innerHTML = html;
 
   renderSelectedDayBar(selectedDay, dailyStats[selectedDay] || { profit: 0 });
+  const detail = document.getElementById('reportPurchaseDetail');
+  if (ledger && detail) window.sedoriPurchaseDaily.renderDetail(detail, selectedDay, ledger.day(selectedDay));
 }
 
 function handleDayTap(dayStr) {
@@ -2274,7 +2285,7 @@ function handleDayTap(dayStr) {
   renderCalendar(ym(dayStr), bundle.daily);
   showDayDetail(dayStr);
   renderAiSourcingSummary(dayStr);
-  const card = document.getElementById("aiSourcingSummaryCard");
+  const card = document.getElementById(reportPurchaseProducts ? "reportPurchaseDetail" : "aiSourcingSummaryCard");
   if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
