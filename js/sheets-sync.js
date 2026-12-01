@@ -249,28 +249,43 @@ window.sedoriSheetsSync = (() => {
 
   function createApi(spreadsheetId, accessToken) {
     const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(spreadsheetId);
-    async function request(path, body) {
+    async function request(path, body, operation) {
       const headers = { Authorization:'Bearer ' + accessToken };
       if (body) headers['Content-Type'] = 'application/json';
       const response = await fetch(base + path, { headers, method:body ? 'POST' : 'GET', body:body && JSON.stringify(body), cache:'no-store' });
-      const data = await response.json();
-      if (!response.ok) {
-        const error = Error(response.status === 401 ? 'Googleへの再接続が必要です。' : 'Google Sheets APIでエラーが発生しました（' + response.status + '）。');
+      const data = await response.json().catch(() => null);
+      if (response.status === 401) {
+        const error = Error('Googleへの再接続が必要です。');
+        error.status = 401;
+        throw error;
+      }
+      if (!response.ok || !data) {
+        const detail = data?.error?.message;
+        const reason = data?.error?.details?.find(item =>
+          typeof item?.reason === 'string' && /^[A-Z_]+$/.test(item.reason)
+        )?.reason;
+        const safeDetail = typeof detail === 'string'
+          ? detail.split(accessToken).join('[非表示]').replace(/\bBearer\s+[^\s,;]+/gi,'[非表示]').slice(0,420)
+          : '';
+        const error = Error([
+          operation + 'に失敗しました（HTTP ' + response.status + '）。',
+          reason, safeDetail
+        ].filter(Boolean).join(' '));
         error.status = response.status;
         throw error;
       }
       return data;
     }
     async function tabs() {
-      const data = await request('?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))');
+      const data = await request('?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))',undefined,'月シート一覧の取得');
       return data.sheets.map(sheet=>sheet.properties).filter(tab=>/^[RＲ]\d+\s*[.．]\s*\d+月(?:仕入れ)?$/i.test(tab.title.normalize('NFKC')) || /^\d{4}[-年]\d{1,2}月?$/.test(tab.title));
     }
     async function linkRows() {
-      const data = await request('/developerMetadata:search',{dataFilters:[{developerMetadataLookup:{metadataKey:nameKey, locationType:'ROW'}}]});
+      const data = await request('/developerMetadata:search',{dataFilters:[{developerMetadataLookup:{metadataKey:nameKey, locationType:'ROW'}}]},'紐付け情報の取得');
       return (data.matchedDeveloperMetadata || []).map(match=>match.developerMetadata);
     }
     async function ranges(tab) {
-      const data = await request('/values/'+encodeURIComponent(quote(tab.title)+'!A3:K'+tab.gridProperties.rowCount)+'?valueRenderOption=UNFORMATTED_VALUE');
+      const data = await request('/values/'+encodeURIComponent(quote(tab.title)+'!A3:K'+tab.gridProperties.rowCount)+'?valueRenderOption=UNFORMATTED_VALUE',undefined,'月シートの行の取得');
       return data.values || [];
     }
     async function layout(tabs) {
@@ -279,7 +294,7 @@ window.sedoriSheetsSync = (() => {
         const group=tabs.slice(start,start+35);
         const params=new URLSearchParams({valueRenderOption:'FORMATTED_VALUE'});
         for (const tab of group) params.append('ranges',quote(tab.title)+'!A3:'+columnName(tab.gridProperties.columnCount-1)+'3');
-        const result=await request('/values:batchGet?'+params);
+        const result=await request('/values:batchGet?'+params,undefined,'月シートの見出しの確認');
         for (const [index, range] of (result.valueRanges || []).entries()) {
           const header=range.values?.[0] || [];
           const ids=header.flatMap((value,column)=>value===idHeading?[column]:[]);
@@ -300,7 +315,7 @@ window.sedoriSheetsSync = (() => {
           fields:'userEnteredValue,userEnteredFormat.textFormat.bold'}},
         {repeatCell:{range:{sheetId,startRowIndex:3,startColumnIndex:column,endColumnIndex:column+1},
           cell:{userEnteredFormat:{numberFormat:{type:'TEXT'}}},fields:'userEnteredFormat.numberFormat'}}
-      ]});
+      ]},'商品ID欄の追加');
     }
 
     async function readIds(tabs, layouts) {
@@ -312,7 +327,7 @@ window.sedoriSheetsSync = (() => {
           const column=columnName(layouts.get(tab.sheetId).idColumn);
           params.append('ranges',quote(tab.title)+'!'+column+'4:'+column+tab.gridProperties.rowCount);
         }
-        const result=await request('/values:batchGet?'+params);
+        const result=await request('/values:batchGet?'+params,undefined,'商品ID欄の読み込み');
         for (const [index,range] of (result.valueRanges || []).entries()) {
           for (const [offset,value] of (range.values?.[0] || []).entries()) {
             if (!blank(value)) ids.push({sheetId:group[index].sheetId,row:offset+4,id:String(value).trim()});
@@ -333,7 +348,7 @@ window.sedoriSheetsSync = (() => {
           const tab=bySheet.get(entry.sheetId), column=columnName(layouts.get(entry.sheetId).idColumn);
           params.append('ranges',quote(tab.title)+'!A'+entry.row+':'+column+entry.row);
         }
-        const result=await request('/values:batchGet?'+params);
+        const result=await request('/values:batchGet?'+params,undefined,'入力された商品IDの確認');
         for (const [index,entry] of group.entries()) {
           const row=result.valueRanges?.[index]?.values?.[0] || [];
           const column=layouts.get(entry.sheetId).idColumn;
@@ -349,13 +364,13 @@ window.sedoriSheetsSync = (() => {
       return request(':batchUpdate',{requests:entries.map(entry=>({createDeveloperMetadata:{developerMetadata:{
         metadataKey:nameKey,metadataValue:entry.productId || entry.id,visibility:'DOCUMENT',
         location:{dimensionRange:{sheetId:entry.sheetId,dimension:'ROWS',startIndex:entry.row-1,endIndex:entry.row}}
-      }}}))});
+      }}}))},'商品と行の紐付け');
     }
     const filter = id => ({developerMetadataLookup:{metadataId:id}});
     async function lookup(ids, valueRenderOption) {
       const rows = new Map();
       for (let start=0; start<ids.length; start+=200) {
-        const result = await request('/values:batchGetByDataFilter',{dataFilters:ids.slice(start,start+200).map(filter),valueRenderOption});
+        const result = await request('/values:batchGetByDataFilter',{dataFilters:ids.slice(start,start+200).map(filter),valueRenderOption},valueRenderOption==='FORMULA' ? '紐付け行の数式の読み込み' : '紐付け行の金額の読み込み');
         for (const match of result.valueRanges || []) for (const f of match.dataFilters) {
           rows.set(f.developerMetadataLookup.metadataId,match.valueRange.values?.[0] || []);
         }
@@ -367,7 +382,7 @@ window.sedoriSheetsSync = (() => {
         const values=Array(Math.max(...changes.map(change=>change.column))+1).fill(null);
         for (const {column,value} of changes) values[column]=value;
         return {dataFilter:filter(id),values:[values]};
-      })});
+      })},'管理表への書き込み');
     }
     return { tabs, linkRows, ranges, layout, prepareIdColumn, readIds, checkNewLinks, linkMany, lookup, writeCells };
   }
