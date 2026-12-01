@@ -87,6 +87,7 @@ button:disabled{opacity:.5}
 <section id="syncPanel" hidden>
 <h2>同期</h2>
 <p>紐付け済みの商品は、出品IDを入力した側から、もう一方の空欄に反映します。両方に異なるIDがある場合は要確認に表示します。</p>
+<p>管理表で修正した販売日・販売先・販売金額・手数料・送料はアプリに反映します。</p>
 <label><input type="checkbox" id="addListed"> 未登録の出品中商品を出品月のシートに追加</label>
 <div class="actions"><button id="sync" type="button">今すぐ同期</button></div>
 <label><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期</label>
@@ -96,7 +97,7 @@ button:disabled{opacity:.5}
 </div>
 </div>
 </main>
-<script src="./js/sheets-sync.js?v=step6-listed-rows-at-bottom"></script>
-<script src="./js/sheets-sync-ui.js?v=step6-listed-rows-at-bottom"></script>
+<script src="./js/sheets-sync.js?v=step6-sheet-sale-corrections"></script>
+<script src="./js/sheets-sync-ui.js?v=step6-sheet-sale-corrections"></script>
 </body>
 </html>
