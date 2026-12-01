@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const core = window.sedoriSheetsSync, $ = id => document.getElementById(id);
+  const sheetEntry=document.documentElement.classList.contains('sheet-entry');
   const scope = 'https://www.googleapis.com/auth/spreadsheets';
   const setupKey = 'sedori_sheets_connection_v1';
   let api, workbook, timer, tabs=[], products=[], visibleRows=[], busy=false, authorizing=false;
@@ -15,7 +16,8 @@
   const checkpointKey = () => setupKey + '_' + workbook;
   const report = (id,message) => { $(id).textContent=message; };
   function showConnection(connected) {
-    for (const id of ['pairPanel','syncPanel','disconnect']) $(id).hidden = !connected;
+    for (const id of ['syncPanel','disconnect']) $(id).hidden = !connected;
+    $('pairPanel').hidden = !connected || sheetEntry;
     $('connect').hidden = connected;
     $('client').disabled = $('book').disabled = connected;
   }
@@ -142,8 +144,8 @@
             showConnection(true);
             report('status','Googleに接続しました。');
             report('last',load(checkpointKey(),{}).at ? '前回の同期　'+new Date(load(checkpointKey(),{}).at).toLocaleString('ja-JP') : '');
-            $('auto').checked=auto;
-            $('addListed').checked=addListed;
+            $('auto').checked=!sheetEntry && auto;
+            $('addListed').checked=!sheetEntry && addListed;
             if ($('auto').checked) timer=window.setTimeout(autoSync,0);
           });
         }
@@ -194,7 +196,7 @@
   }
 
   async function sync() {
-    const addListed=$('addListed').checked;
+    const addListed=!sheetEntry && $('addListed').checked;
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
     const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
     const layouts=await api.layout(books);
@@ -357,8 +359,12 @@
   $('addListed').onchange=()=>{
     localStorage.setItem(setupKey,JSON.stringify({...load(setupKey,{}),addListed:$('addListed').checked}));
   };
-  $('sync').onclick=()=>run('last',sync);
-  run('listingStatus',async()=>{
+  $('sync').onclick=()=>run('last',async()=>{
+    $('sync').textContent='同期中…';
+    try { await sync(); }
+    finally { $('sync').textContent='今すぐ同期'; }
+  });
+  if (!sheetEntry) run('listingStatus',async()=>{
     products=await core.readProducts();
     productOptions();
     if (!products.length) report('listingStatus','このブラウザに登録された商品がありません。');
