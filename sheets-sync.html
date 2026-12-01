@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Googleスプレッドシート連携</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+body{margin:0;background:#f3f5fa;color:#1d2942;font:16px system-ui,sans-serif}main{max-width:680px;margin:auto;padding:16px 14px 38px}section{border-radius:16px;background:white;margin:14px 0;padding:16px}h1{font-size:1.6rem}h2{font-size:1.2rem;margin:0 0 12px}p{line-height:1.55}label{display:block;margin:12px 0}input:not([type=checkbox]),select,textarea{display:block;width:100%;box-sizing:border-box;font:inherit;margin-top:6px;padding:10px;min-height:44px;border:1px solid #bbc7d8;border-radius:8px;color:inherit;background:white}button{font:inherit;font-weight:650;border:0;border-radius:10px;padding:10px 14px;min-height:44px;margin:6px 8px 6px 0;background:#2359b7;color:white}button:disabled{opacity:.5}ul{padding-left:20px;overflow-wrap:anywhere}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<a href="./inventory.html">← 仕入・在庫へ</a>
+<h1>Googleスプレッドシート連携</h1>
+<section>
+<h2>Googleに接続</h2>
+<label>OAuthクライアントID<input id="client" type="text" spellcheck="false" autocomplete="off"></label>
+<label>仕入れ管理表のURLまたはID<input id="book" type="text" spellcheck="false" autocomplete="off"></label>
+<button id="connect" type="button">Googleに接続</button>
+<button id="disconnect" type="button" hidden>接続を終了</button>
+<p id="status" role="status"></p>
+</section>
+<div id="workspace" hidden>
+<section>
+<h2>商品とシート行の紐付け</h2>
+<label>アプリの商品を検索<input id="query" type="search" placeholder="商品名の一部"></label>
+<label>アプリの商品<select id="product"></select></label>
+<label>選択した商品のID<input id="productId" readonly></label>
+<button id="copyId" type="button">商品IDをコピー</button>
+<details>
+<summary>販売先別の出品ID</summary>
+<p>出品IDを1行に1件入力します。管理表ではアプリの商品IDか、たとえば「メルカリ:m123456789」のような出品IDで同じ商品を紐付けられます。</p>
+<label>メルカリ<textarea id="mercariIds" rows="2" spellcheck="false"></textarea></label>
+<label>ヤフオク<textarea id="yahooIds" rows="2" spellcheck="false"></textarea></label>
+<label>ラクマ<textarea id="rakumaIds" rows="2" spellcheck="false"></textarea></label>
+<button id="saveListingIds" type="button">出品IDを保存</button>
+</details>
+<label>対象の月シート<select id="tab"></select></label>
+<button id="prepareId" type="button">選択した月シートに「商品ID」欄を用意する</button>
+<p>シートの「商品ID」欄にIDを貼り付けて同期すると、空欄の商品名と購入ショップを入力します。</p>
+<label>シート行<select id="row"></select></label>
+<button id="link" type="button">この商品と行を紐付ける</button>
+<p id="pair" role="status"></p>
+</section>
+<section>
+<h2>同期</h2>
+<p>アプリで登録した販売を、紐付け済みの管理表に反映します。</p>
+<button id="sync" type="button">今すぐ同期</button>
+<label><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期する</label>
+<p id="last" role="status"></p>
+<ul id="issues"></ul>
+</section>
+</div>
+</main>
+<script src="./js/sheets-sync.js?v=step6-market"></script>
+<script src="./js/sheets-sync-ui.js?v=step6-market"></script>
+</body>
+</html>
