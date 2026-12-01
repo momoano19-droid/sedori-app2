@@ -50,6 +50,8 @@ window.sedoriSheetsSync = (() => {
   }
   const rowKey = (sheetId, rowIndex) => sheetId + ':' + rowIndex;
   const formulaCell = value => typeof value === 'string' && value.startsWith('=');
+  const dateSerial = value => Math.round((Date.parse(value)-Date.UTC(1899,11,30))/86400000);
+  const purchaseShop = product => String(product.storeName || (product.method === '店舗' ? product.source : '') || '').trim();
   const quote = title => "'" + title.replaceAll("'", "''") + "'";
   const today = () => new Date(Date.now() + 32400000).toISOString().slice(0, 10);
   const normalize = value => String(value ?? '').normalize('NFKC').trim();
@@ -160,7 +162,7 @@ window.sedoriSheetsSync = (() => {
         imports[market]=sheetIds;
       }
     }
-    const shop = String(product.storeName || (product.method === '店舗' ? product.source : '') || '').trim();
+    const shop = purchaseShop(product);
     if (shop && normalize(shop) !== normalize(row[10])) {
       if (formulaCell(formulas[10]) || (!blank(row[10]) && row[10] !== history?.lastShop)) {
         held.push('購入ショップに既存の値があります。');
@@ -273,7 +275,7 @@ window.sedoriSheetsSync = (() => {
         (!feeFormula && !blank(row[7]) && row[7]!==sale.fee)) {
       return {changes:[],held:['シートの手数料とアプリの手数料を確認してください。']};
     }
-    const serial = Math.round((Date.parse(sale.date)-Date.UTC(1899,11,30))/86400000);
+    const serial = dateSerial(sale.date);
     const changes=[{column:5,value:sale.price}];
     if (blank(row[1])) changes.push({column:1,value:serial});
     if (row[2]!==sale.platform) changes.push({column:2,value:sale.platform});
@@ -283,6 +285,79 @@ window.sedoriSheetsSync = (() => {
       return {changes:[],held:['販売欄に数式があるため、上書きせず保留しました。']};
     }
     return {changes,held:[]};
+  }
+
+  function sheetMonth(title) {
+    const value=normalize(title);
+    const era=/^R(\d+)\s*\.\s*(\d+)月(?:仕入れ)?$/i.exec(value);
+    const western=/^(\d{4})[-年](\d{1,2})月?$/.exec(value);
+    if (!era && !western) return '';
+    const year=era ? Number(era[1])+2018 : Number(western[1]);
+    const month=Number((era || western)[2]);
+    return month>=1 && month<=12 ? year+'-'+String(month).padStart(2,'0') : '';
+  }
+
+  function newListingRows(products, links, sheets, day=today()) {
+    const names=new Set(), sheetKeys=new Set(), linkedIds=new Set(links.map(link=>link.metadataValue));
+    const localMarketIds=listingIndex(products,true);
+    const issues=[], groups=new Map(), nameCounts=new Map();
+    const candidates=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id));
+    for (const product of candidates) {
+      const name=normalize(product.name).toLowerCase();
+      nameCounts.set(name,(nameCounts.get(name) || 0)+1);
+    }
+    for (const {rows} of sheets) for (const row of rows) {
+      const name=normalize(row[4]).toLowerCase();
+      if (name) names.add(name);
+      for (const id of [normalize(row[productIdSlot]),...listingKeys(row)]) if (id) sheetKeys.add(id);
+    }
+    for (const product of candidates) {
+      const name=normalize(product.name), listed=date(product.listedDate);
+      const message=reason=>issues.push((name || '商品名未入力')+'／'+reason);
+      if (!name || !listed || listed>day || (product.date && listed<product.date) || !money(product.cost)) {
+        message('出品日・商品名・仕入価格を確認してください。'); continue;
+      }
+      const idKeys=Object.entries(product.listingIds || {}).flatMap(([market,ids])=>ids.flatMap(id=>[market+':'+id,id]));
+      if (names.has(name.toLowerCase()) || nameCounts.get(name.toLowerCase())>1 || sheetKeys.has(product.id) ||
+          idKeys.some(key=>sheetKeys.has(key) || localMarketIds.get(key)?.size>1)) {
+        message('管理表に同名の商品や同じIDの候補があります。該当する行を確認してください。'); continue;
+      }
+      const matching=sheets.filter(sheet=>sheetMonth(sheet.tab.title)===listed.slice(0,7));
+      if (matching.length!==1) {
+        message('出品月（'+listed.slice(0,7)+'）の月シートを1つ確認してください。'); continue;
+      }
+      const sheet=matching[0];
+      const {tab,layout,template}=sheet;
+      if (!layout) {
+        message(tab.title+'の見出しを確認してください。'); continue;
+      }
+      const marketsForSheet=marketSlots.filter(field=>layout.listing.some(column=>column.slot===field.slot));
+      if (layout.idColumn===null || marketSlots.some(field=>
+        (product.listingIds?.[field.market] || []).length && !marketsForSheet.includes(field)
+      )) {
+        message(tab.title+'のID欄を用意してください。'); continue;
+      }
+      if (!template) {
+        message(tab.title+'に数式付きの空欄行が見つかりません。'); continue;
+      }
+      if (!groups.has(tab.sheetId)) groups.set(tab.sheetId,{...sheet,entries:[]});
+      const cells=[[0,dateSerial(listed)],[4,product.name.trim()],[6,product.cost],[productIdSlot,product.id]];
+      const shop=purchaseShop(product);
+      if (shop) cells.push([10,shop]);
+      for (const {market,slot} of marketsForSheet) {
+        const ids=product.listingIds?.[market] || [];
+        if (ids.length) cells.push([slot,ids.join('\n')]);
+      }
+      groups.get(tab.sheetId).entries.push({productId:product.id,cells});
+    }
+    return {groups:[...groups.values()],issues};
+  }
+
+  // Explicit IDs make simultaneous attempts for the same product fail as one batch.
+  function listingMetadataId(productId) {
+    let hash=2166136261;
+    for (const char of 'sedori-listed-row:'+productId) hash=Math.imul(hash^char.charCodeAt(0),16777619);
+    return (hash>>>0)%2147483647+1;
   }
 
   async function readProducts() {
@@ -404,6 +479,82 @@ window.sedoriSheetsSync = (() => {
       return layouts;
     }
 
+    async function listingSheets(tabs, layouts, months, links) {
+      const sheets=[];
+      const occupied=new Set(links.map(link=>rowKey(link.location.dimensionRange.sheetId,link.location.dimensionRange.startIndex)));
+      const available=tabs.filter(tab=>layouts.has(tab.sheetId));
+      for (let start=0;start<available.length;start+=10) {
+        const group=available.slice(start,start+10);
+        const params=new URLSearchParams({valueRenderOption:'UNFORMATTED_VALUE'});
+        const formulaParams=new URLSearchParams({valueRenderOption:'FORMULA'});
+        const targets=[];
+        for (const tab of group) {
+          const layout=layouts.get(tab.sheetId);
+          params.append('ranges',quote(tab.title)+'!A4:'+columnName(Math.max(...layout.columns,layout.idColumn ?? 0,...layout.listing.map(field=>field.column)))+tab.gridProperties.rowCount);
+          if (months.has(sheetMonth(tab.title))) {
+            targets.push(tab);
+            formulaParams.append('ranges',quote(tab.title)+'!A4:'+columnName(tab.gridProperties.columnCount-1)+tab.gridProperties.rowCount);
+          }
+        }
+        const [data,formulas]=await Promise.all([
+          request('/values:batchGet?'+params,undefined,'既存の商品行の確認'),
+          targets.length ? request('/values:batchGet?'+formulaParams,undefined,'月シートの空欄行と数式の確認') : null
+        ]);
+        const targetRows=new Map(targets.map((tab,index)=>[tab.sheetId,formulas.valueRanges[index]?.values || []]));
+        for (const [index,tab] of group.entries()) {
+          const layout=layouts.get(tab.sheetId);
+          const rows=(data.valueRanges[index]?.values || []).map(row=>sheetRecord(row,layout));
+          const bar=targetRows.get(tab.sheetId) || [];
+          const costFormulaColumns=[layout.columns[7],layout.columns[9]];
+          const inputColumns=new Set([...layout.columns,layout.idColumn,...layout.listing.map(field=>field.column)]);
+          const copyFormula=(column,cell)=>formulaCell(cell) &&
+            (costFormulaColumns.includes(column) || !inputColumns.has(column));
+          const templateIndex=bar.findIndex((row,offset)=>offset>0 &&
+            !occupied.has(rowKey(tab.sheetId,offset+3)) &&
+            costFormulaColumns.some(column=>formulaCell(row[column])) &&
+            row.every((cell,column)=>blank(cell) || copyFormula(column,cell) ||
+              (column===layout.columns[2] && cell==='メルカリ')));
+          const template=templateIndex<0 ? null : {
+            rowIndex:templateIndex+3,
+            formulaColumns:bar[templateIndex].flatMap((cell,column)=>copyFormula(column,cell) ? [column] : [])
+          };
+          sheets.push({tab,layout,rows,template});
+        }
+      }
+      sheets.push(...tabs.filter(tab=>!layouts.has(tab.sheetId)).map(tab=>({tab,rows:[]})));
+      return sheets;
+    }
+
+    function addListingRows({tab,layout,template,entries}) {
+      const sheetId=tab.sheetId, start=template.rowIndex, end=start+entries.length;
+      const requests=[{insertDimension:{range:{sheetId,dimension:'ROWS',startIndex:start,endIndex:end},inheritFromBefore:false}}];
+      const source={sheetId,startRowIndex:end,endRowIndex:end+1,startColumnIndex:0,endColumnIndex:tab.gridProperties.columnCount};
+      const destination={...source,startRowIndex:start,endRowIndex:end};
+      for (const pasteType of ['PASTE_FORMAT','PASTE_DATA_VALIDATION']) requests.push({copyPaste:{source,destination,pasteType}});
+      for (const startColumnIndex of template.formulaColumns) {
+        const columns={startColumnIndex,endColumnIndex:startColumnIndex+1};
+        requests.push({copyPaste:{source:{...source,...columns},destination:{...destination,...columns},pasteType:'PASTE_FORMULA'}});
+      }
+      for (const [offset,entry] of entries.entries()) {
+        const rowIndex=start+offset;
+        for (const [slot,value] of entry.cells) {
+          const columnIndex=physicalColumn(layout,slot);
+          const cell={userEnteredValue:typeof value==='number' ? {numberValue:value} : {stringValue:value}};
+          let fields='userEnteredValue';
+          if (slot===0) {
+            cell.userEnteredFormat={numberFormat:{type:'DATE',pattern:'M/d'}};
+            fields+=',userEnteredFormat.numberFormat';
+          }
+          requests.push({updateCells:{start:{sheetId,rowIndex,columnIndex},rows:[{values:[cell]}],fields}});
+        }
+        requests.push({createDeveloperMetadata:{developerMetadata:{
+          metadataId:listingMetadataId(entry.productId),metadataKey:nameKey,metadataValue:entry.productId,visibility:'DOCUMENT',
+          location:{dimensionRange:{sheetId,dimension:'ROWS',startIndex:rowIndex,endIndex:rowIndex+1}}
+        }}});
+      }
+      return request(':batchUpdate',{requests},'出品商品の行追加');
+    }
+
     function prepareIdColumns(tab, layout) {
       const sheetId=tab.sheetId, first=tab.gridProperties.columnCount;
       const labels=[layout.idColumn===null?idHeading:null,...marketSlots.filter(field=>!layout.listing.some(found=>found.slot===field.slot)).map(field=>field.label)].filter(Boolean);
@@ -479,7 +630,7 @@ window.sedoriSheetsSync = (() => {
 
     function linkMany(entries) {
       return request(':batchUpdate',{requests:entries.map(entry=>({createDeveloperMetadata:{developerMetadata:{
-        metadataKey:nameKey,metadataValue:entry.productId || entry.id,visibility:'DOCUMENT',
+        metadataId:listingMetadataId(entry.productId || entry.id),metadataKey:nameKey,metadataValue:entry.productId || entry.id,visibility:'DOCUMENT',
         location:{dimensionRange:{sheetId:entry.sheetId,dimension:'ROWS',startIndex:entry.row-1,endIndex:entry.row}}
       }}}))},'商品と行の紐付け');
     }
@@ -523,8 +674,8 @@ window.sedoriSheetsSync = (() => {
       const result = await request(':batchUpdate',{requests},'管理表への書き込み');
       return {totalUpdatedCells:result.replies?.length ?? 0};
     }
-    return { tabs, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells };
+    return { tabs, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells, listingSheets, addListingRows };
   }
 
-  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, createApi };
+  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, newListingRows, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, createApi };
 })();

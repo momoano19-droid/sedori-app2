@@ -24,6 +24,7 @@
     window.clearTimeout(timer);
     showConnection(false);
     $('auto').checked = false;
+    $('addListed').checked = false;
   }
   async function run(id,task) {
     if (busy) return;
@@ -128,7 +129,8 @@
             if (!sheetTabs.length) throw Error('月別の仕入れシートが見つかりません。');
             const saved=load(setupKey,{});
             const auto=Boolean(saved.book===book && saved.auto);
-            localStorage.setItem(setupKey,JSON.stringify({client,book,auto}));
+            const addListed=Boolean(saved.book===book && saved.addListed);
+            localStorage.setItem(setupKey,JSON.stringify({client,book,auto,addListed}));
             api=connection;workbook=book;tabs=sheetTabs;
             options($('tab'),tabs.slice().reverse().map(t=>[t.sheetId,t.title]));
             $('tab').value='';
@@ -141,6 +143,7 @@
             report('status','Googleに接続しました。');
             report('last',load(checkpointKey(),{}).at ? '前回の同期　'+new Date(load(checkpointKey(),{}).at).toLocaleString('ja-JP') : '');
             $('auto').checked=auto;
+            $('addListed').checked=addListed;
             if ($('auto').checked) timer=window.setTimeout(autoSync,0);
           });
         }
@@ -168,7 +171,32 @@
     report('pair','紐付けました。');
   });
 
+  async function addListedRows(books,layouts,links,products,issues) {
+    const linkedIds=new Set(links.map(link=>link.metadataValue));
+    const waiting=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id));
+    if (!waiting.length) return 0;
+    const months=new Set(waiting.map(product=>core.normalize(product.listedDate).slice(0,7).replace('/','-')));
+    const sheets=await api.listingSheets(books,layouts,months,links);
+    const plan=core.newListingRows(products,links,sheets);
+    issues.push(...plan.issues);
+    let added=0;
+    for (const group of plan.groups) {
+      const entries=group.entries.slice(0,group.tab.gridProperties.rowCount-group.template.rowIndex);
+      try {
+        await api.addListingRows({...group,entries});
+        added+=entries.length;
+        if (entries.length<group.entries.length) issues.push(group.tab.title+'／残り'+(group.entries.length-entries.length)+'商品は次回の同期で追加します。');
+      } catch (error) {
+        if (error.status===401) throw error;
+        issues.push(group.tab.title+'／'+error.message);
+      }
+    }
+    if (added && $('tab').value) await readTab();
+    return added;
+  }
+
   async function sync() {
+    const addListed=$('addListed').checked;
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
     const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
     const layouts=await api.layout(books);
@@ -292,9 +320,18 @@
       if (applied[index]) history.get(update.id).lastPrice=update.sale.price;
       else issues.push(update.before.name+'／同期中に販売記録が変わりました。');
     }
+    let added=0;
+    if (addListed) {
+      try {
+        added=await addListedRows(books,layouts,linked,await core.readProducts(),issues);
+      } catch (error) {
+        if (error.status===401) throw error;
+        issues.push(error.message || '出品商品の行追加を確認してください。');
+      }
+    }
     const at=new Date().toISOString();
     localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history]}));
-    report('last',new Date(at).toLocaleString('ja-JP')+'　仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
+    report('last',new Date(at).toLocaleString('ja-JP')+'　出品行の追加 '+added+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{const item=document.createElement('li');item.textContent=issue;return item;}));
   }
 
@@ -307,6 +344,9 @@
     localStorage.setItem(setupKey,JSON.stringify({...load(setupKey,{}),auto:$('auto').checked}));
     window.clearTimeout(timer);
     if ($('auto').checked) autoSync();
+  };
+  $('addListed').onchange=()=>{
+    localStorage.setItem(setupKey,JSON.stringify({...load(setupKey,{}),addListed:$('addListed').checked}));
   };
   $('sync').onclick=()=>run('last',sync);
   run('listingStatus',async()=>{
