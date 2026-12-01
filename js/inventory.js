@@ -20,7 +20,7 @@ function age(p){const t=Date.parse(p.date+'T00:00:00Z');return Number.isFinite(t
 const margin=p=>profit(p)!==null&&p.price>0?profit(p)/p.price*100:null;
 function optionsFor(id,key){const f=$(id),old=f.value;f.replaceChildren();const all=el('option','すべて');all.value='';f.append(all);for(const v of [...new Set(products.map(p=>p[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'))){const o=el('option',v);o.value=v;f.append(o);}f.value=Array.from(f.options).some(o=>o.value===old)?old:'';}
 function render(){renderPurchaseLinks();const active=products.filter(p=>p.status!=='販売済'), sum=k=>active.reduce((a,p)=>a+(p[k]??0),0), known=active.filter(p=>profit(p)!==null);$('stats').replaceChildren();for(const [k,v] of [['在庫商品数',active.length+'点'],['在庫仕入総額',yen(sum('cost'))],['販売予定総額',yen(sum('price'))],['見込み利益（計算済）',yen(known.reduce((a,p)=>a+profit(p),0))+' / '+known.length+'点'],['未出品 / 出品中',active.filter(p=>p.status==='未出品').length+' / '+active.filter(p=>p.status==='出品中').length+'点'],['長期在庫（30日以上）',active.filter(p=>age(p)>=30).length+'点']]){const d=el('div');d.append(el('small',k),el('h3',v));$('stats').append(d);}
-optionsFor('categoryFilter','category');optionsFor('platformFilter','platform');const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, cat=$('categoryFilter').value, platform=$('platformFilter').value, method=$('methodFilter').value, minAge=Number($('ageFilter').value), compact=$('layout').value==='compact';$('items').replaceChildren();const list=products.filter(p=>(!filter||p.status===filter)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of list){const row=el('article');row.className='invitem'+(compact?' compact':'');if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags,el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`),el('p',`仕入 ${yen(p.cost)} ／ 予定 ${p.price===null?'未設定':yen(p.price)}`));const v=profit(p),m=margin(p),line=el('p',`見込み利益 ${v===null?'未計算':yen(v)}${m===null?'':' ／ '+m.toFixed(1)+'%'}`);line.className=v===null?'':v<0?'invnegative':'invpositive';d.append(line);const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));if(!compact){d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport?.purchaseDateMissing===true)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};d.append(quick);const sale=el('button','販売登録');sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);const b=el('button','編集');b.onclick=()=>edit(p);d.append(b);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm('この商品を削除しますか？'))return;busy=true;try{await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};d.append(del);row.append(d);$('items').append(row);}}
+optionsFor('categoryFilter','category');optionsFor('platformFilter','platform');const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, cat=$('categoryFilter').value, platform=$('platformFilter').value, method=$('methodFilter').value, minAge=Number($('ageFilter').value), compact=$('layout').value==='compact';$('items').replaceChildren();const list=products.filter(p=>(!filter||p.status===filter)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of list){const row=el('article');row.className='invitem'+(compact?' compact':'');if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags,el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`),el('p',`仕入 ${yen(p.cost)} ／ 予定 ${p.price===null?'未設定':yen(p.price)}`));const v=profit(p),m=margin(p),line=el('p',`見込み利益 ${v===null?'未計算':yen(v)}${m===null?'':' ／ '+m.toFixed(1)+'%'}`);line.className=v===null?'':v<0?'invnegative':'invpositive';d.append(line);const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));if(!compact){d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport&&p.sale)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};d.append(quick);const sale=el('button','販売登録');sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);const b=el('button','編集');b.onclick=()=>edit(p);d.append(b);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm('この商品を削除しますか？'))return;busy=true;try{await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};d.append(del);row.append(d);$('items').append(row);}}
 try{const saved=localStorage.getItem('sedori_inventory_layout_v1');if(['compact','detail'].includes(saved))$('layout').value=saved;}catch{}
 for(const id of ['sort','categoryFilter','platformFilter','methodFilter','ageFilter'])$(id).onchange=render;
 $('layout').onchange=()=>{try{localStorage.setItem('sedori_inventory_layout_v1',$('layout').value);}catch{}render();};
@@ -39,20 +39,30 @@ function purchaseDateEditor(product) {
   save.type = 'button';
   const feedback = el('p');
   feedback.setAttribute('role', 'status');
-  details.append(summary, label, save, feedback);
-  save.onclick = async () => {
-    if (busy || !db || !input.reportValidity()) return;
-    const date = input.value;
+  const clear = el('button', '仕入日を未入力に戻す');
+  clear.type = 'button';
+  details.append(summary, label, save);
+  if (product.date) details.append(clear);
+  details.append(feedback);
+
+  async function saveDate(date) {
+    if (busy || !db) return;
     busy = true;
-    save.disabled = true;
+    save.disabled = clear.disabled = true;
     try {
       let saved = false;
       await transaction('readwrite', store => {
         const request = store.get(product.id);
         request.onsuccess = () => {
           const current = request.result;
-          if (!current?.sale || current.date !== product.date || date > current.sale.date) return;
-          store.put({ ...current, date, updatedAt: new Date().toISOString() });
+          if (!current?.sale || !current.sellerbookImport || current.date !== product.date ||
+              (date && date > current.sale.date)) return;
+          const record = { ...current, date, updatedAt: new Date().toISOString() };
+          if (!date) {
+            record.sellerbookImport = { ...current.sellerbookImport, purchaseDateMissing: true };
+            record.visitId = '';
+          }
+          store.put(record);
           saved = true;
         };
         return request;
@@ -62,14 +72,16 @@ function purchaseDateEditor(product) {
         return;
       }
       await refresh();
-      notice('仕入日を保存しました。');
+      notice(date ? '仕入日を保存しました。' : '仕入日を未入力に戻しました。');
     } catch {
       feedback.textContent = '仕入日の保存または再読み込みに失敗しました。';
     } finally {
       busy = false;
-      save.disabled = false;
+      save.disabled = clear.disabled = false;
     }
-  };
+  }
+  save.onclick = () => { if (input.reportValidity()) return saveDate(input.value); };
+  clear.onclick = () => saveDate('');
   return details;
 }
 
