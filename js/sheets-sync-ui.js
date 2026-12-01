@@ -88,7 +88,7 @@
     if (!tab) throw Error('対象の月シートを選んでください。');
     const layout=(await api.layout([tab])).get(tab.sheetId);
     if (!layout) throw Error('管理表の見出しを確認してください。');
-    if (layout.idColumn!==null && layout.listingColumn!==null) { report('pair',tab.title+'に2つのID欄があります。');return; }
+    if (layout.idColumn!==null && core.marketSlots.every(field=>layout.listing.some(found=>found.slot===field.slot))) { report('pair',tab.title+'に必要なID欄があります。');return; }
     if (!confirm(tab.title+'の右端に不足しているID欄を追加しますか？')) return;
     await api.prepareIdColumns(tab,layout);
     report('pair',tab.title+'にID欄を用意しました。');
@@ -160,7 +160,7 @@
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
     const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
     const layouts=await api.layout(books);
-    const readyTabs=books.filter(tab=>{const layout=layouts.get(tab.sheetId);return layout && (layout.idColumn!==null || layout.listingColumn!==null);});
+    const readyTabs=books.filter(tab=>{const layout=layouts.get(tab.sheetId);return layout && (layout.idColumn!==null || layout.listing.length>0);});
     const typed=await api.readIds(readyTabs,layouts);
     const listingIds=core.listingIndex(local);
     const marketplaceIds=core.listingIndex(local,true);
@@ -194,8 +194,8 @@
       const row=core.sheetRecord(sheetRow,layout), formula=core.sheetRecord(sheetFormula,layout);
       const before=history.get(id);
       const idSlot=layout.idColumn===null ? null : core.productIdSlot;
-      const listingSlot=layout.listingColumn===null ? null : core.listingIdSlot;
-      const identity=idSlot===null && listingSlot===null ? null : core.identityPlan(product,row,formula,idSlot,before,listingIds,marketplaceIds);
+      const listingSlots=layout.listing.map(field=>field.slot);
+      const identity=idSlot===null && !listingSlots.length ? null : core.identityPlan(product,row,formula,idSlot,before,listingIds,marketplaceIds);
       if (identity?.held.length) issues.push(product.name+'／'+identity.held.join(' '));
       if (identity?.blocked) continue;
       const matchedRow=identity?.effectiveRow || row;
@@ -215,7 +215,7 @@
       if (changes.length) writes.push({
         id,productId:product.id,sheetId:range.sheetId,rowIndex:range.startIndex,
         changes:changes.map(({column,value})=>({column:core.physicalColumn(layout,column),slot:column,value})),
-        checks:[...new Set([4,idSlot,listingSlot,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
+        checks:[...new Set([4,idSlot,...listingSlots,...(outbound.changes.length ? [1,2,5,7,8] : []),...changes.map(change=>change.column)])]
           .filter(slot=>slot!==null).map(slot=>[core.physicalColumn(layout,slot),formula[slot]??''])
       });
       if (result.sale) sales.push({id,before:product,sale:result.sale});
