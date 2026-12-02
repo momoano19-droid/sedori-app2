@@ -4,7 +4,7 @@
   const sheetEntry=document.documentElement.classList.contains('sheet-entry');
   const scope = 'https://www.googleapis.com/auth/spreadsheets';
   const setupKey = 'sedori_sheets_connection_v1';
-  let api, workbook, timer, tabs=[], products=[], visibleRows=[], busy=false, authorizing=false;
+  let api, workbook, timer, templateChecked=false, tabs=[], products=[], visibleRows=[], busy=false, authorizing=false;
 
   function load(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
@@ -22,7 +22,9 @@
     $('client').disabled = $('book').disabled = connected;
   }
   function disconnect() {
+    window.sedoriSheetsSession.clear();
     api = null;
+    templateChecked=false;
     window.clearTimeout(timer);
     showConnection(false);
     $('auto').checked = false;
@@ -31,14 +33,14 @@
   async function run(id,task) {
     if (busy) return;
     busy=true;
-    for (const item of ['connect','disconnect','sync','link','tab','prepareId','copyId','saveListingIds','product','mercariIds','yahooIds','rakumaIds']) $(item).disabled=true;
+    for (const item of ['connect','disconnect','sync','prepareMonths','link','tab','prepareId','copyId','saveListingIds','product','mercariIds','yahooIds','rakumaIds']) $(item).disabled=true;
     try { await task(); }
     catch (error) {
       if (error.status===401) disconnect();
       report(error.status===401?'status':id,error.message || '処理に失敗しました。');
     } finally {
       busy=false;
-      for (const item of ['connect','disconnect','sync','link','tab','prepareId','copyId','saveListingIds','product','mercariIds','yahooIds','rakumaIds']) $(item).disabled=false;
+      for (const item of ['connect','disconnect','sync','prepareMonths','link','tab','prepareId','copyId','saveListingIds','product','mercariIds','yahooIds','rakumaIds']) $(item).disabled=false;
     }
   }
   function options(select,rows) {
@@ -133,7 +135,8 @@
             const auto=Boolean(saved.book===book && saved.auto);
             const addListed=Boolean(saved.book===book && saved.addListed);
             localStorage.setItem(setupKey,JSON.stringify({client,book,auto,addListed}));
-            api=connection;workbook=book;tabs=sheetTabs;
+            window.sedoriSheetsSession.save(book,client,response);
+            api=connection;workbook=book;tabs=sheetTabs;templateChecked=false;
             options($('tab'),tabs.slice().reverse().map(t=>[t.sheetId,t.title]));
             $('tab').value='';
             visibleRows=[];
@@ -195,7 +198,14 @@
     return added;
   }
 
+  async function updateTemplate() {
+    if (templateChecked) return;
+    await window.sedoriTemplateUpdate.apply(api,core);
+    templateChecked=true;
+  }
+
   async function sync() {
+    await updateTemplate();
     const addListed=!sheetEntry && $('addListed').checked;
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
     const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
@@ -359,6 +369,22 @@
   $('addListed').onchange=()=>{
     localStorage.setItem(setupKey,JSON.stringify({...load(setupKey,{}),addListed:$('addListed').checked}));
   };
+  $('prepareMonths').onclick=()=>run('last',async()=>{
+    if (!api || sheetEntry) return;
+    if (!confirm('接続中の配布用管理表にセラーブック取込商品を追加し、不足している月タブを作成しますか？')) return;
+    await updateTemplate();
+    const result=await window.sedoriSheetMonths.importProducts(api,await core.readProducts(),core);
+    if (result.months.length) {
+      tabs=await api.tabs();
+      options($('tab'),tabs.slice().reverse().map(tab=>[tab.sheetId,tab.title]));
+    }
+    report('last','追加 '+result.written+'件 ／ 登録済み '+result.skipped+'件 ／ 新しい月タブ '+result.months.length+'件 ／ 要確認 '+result.issues.length+'件');
+    $('issues').replaceChildren(...result.issues.map(issue=>{
+      const item=document.createElement('li');
+      item.textContent=issue;
+      return item;
+    }));
+  });
   $('sync').onclick=()=>run('last',async()=>{
     $('sync').textContent='同期中…';
     try { await sync(); }
