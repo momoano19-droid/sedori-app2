@@ -47,7 +47,38 @@
 @media (max-width: 700px) {
   .inv-actions { grid-template-columns: minmax(0, 1fr); }
 }
-</style><link rel="stylesheet" href="./css/scroll-controls.css?v=1"></head><body class="proNavPage"><main class="container"><header class="appHeader card"><h1 class="appTitle">仕入・在庫管理</h1><div class="appSub">商品登録・在庫管理の専用画面。</div></header><section class="card inv"><div id="stats" class="invgrid"></div><button id="add" class="invprimary">＋ 新規商品登録</button>
+</style><style>
+.scrollControls {
+  position: fixed;
+  z-index: 10000;
+  right: 12px;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: 84px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 8px;
+}
+
+.scrollControls button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #d5deed;
+  border-radius: 12px;
+  background: #fff;
+  color: #2457b7;
+  box-shadow: 0 2px 8px #1b325326;
+  font: 700 20px/1 system-ui, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.scrollControls button:active {
+  background: #e3edff;
+}
+</style></head><body class="proNavPage"><main class="container"><header class="appHeader card"><h1 class="appTitle">仕入・在庫管理</h1><div class="appSub">商品登録・在庫管理の専用画面。</div></header><section class="card inv"><div id="stats" class="invgrid"></div><button id="add" class="invprimary">＋ 新規商品登録</button>
 <div class="inv-actions">
   <a class="inv-action inv-action-import" href="./sellerbook-import.html">
     <span class="inv-action-icon" aria-hidden="true">📥</span>
