@@ -2,7 +2,64 @@
 const $=id=>document.getElementById(id), today=()=>new Date(Date.now()+32400000).toISOString().slice(0,10), yen=n=>Number(n).toLocaleString('ja-JP')+'円';
 const el=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e;};
 const specs=[['date','販売日','date'],['platform','販売先',['メルカリ','ヤフオク','ラクマ','Amazon','その他']],['price','販売価格（円）','number'],['feeMode','手数料計算',['自動','手動']],['fee','手数料（円）','number'],['shipping','送料（円）','number'],['packing','梱包費（円）','number'],['status','取引状況',['発送待ち','発送済み','取引完了']]];
-let db,products=[],editing=null,busy=false;
+let db,products=[],editing=null,busy=false,photoPending=false,editorReturn;
+let photoDraft=[];
+
+function showPhotoDraft() {
+  const previews=$('salePhotoPreviews');
+  previews.replaceChildren();
+  for (const [index,src] of photoDraft.entries()) {
+    if (!src) continue;
+    const box=el('div'), img=el('img'), remove=el('button','写真'+(index+1)+'を削除');
+    img.src=src;
+    img.alt='商品写真'+(index+1);
+    remove.type='button';
+    remove.onclick=()=>{
+      if (busy || photoPending) return;
+      photoDraft[index]=null;
+      showPhotoDraft();
+    };
+    box.append(img,remove);
+    previews.append(box);
+  }
+  $('salePhotoInput').disabled=photoPending;
+}
+
+$('salePhotoInput').onchange=async()=>{
+  const input=$('salePhotoInput'), files=Array.from(input.files);
+  input.value='';
+  if (!files.length || busy || photoPending || editing===null) return;
+  const slots=[0,1].filter(i=>!photoDraft[i]);
+  if (files.length>slots.length) {
+    $('salePhotoNotice').textContent='最大2枚です。差し替える写真を先に削除してください。';
+    return;
+  }
+  photoPending=true;
+  showPhotoDraft();
+  $('salePhotoNotice').textContent='写真を読み込んでいます。';
+  try {
+    const images=[];
+    for (const file of files) images.push(await window.compressProductPhoto(file));
+    for (const [i,src] of images.entries()) photoDraft[slots[i]]=src;
+    $('salePhotoNotice').textContent='';
+  } catch {
+    $('salePhotoNotice').textContent='写真を読み込めませんでした。';
+  } finally {
+    photoPending=false;
+    showPhotoDraft();
+  }
+};
+
+function closeSalesEditor() {
+  const position=editorReturn;
+  editorReturn=null;
+  $('editor').hidden=true;
+  if (!position) return;
+  const card=Array.from($('list').children).find(item=>item.dataset.productId===position.id);
+  card?.querySelector('[data-edit-sale]')?.focus({preventScroll:true});
+  const top=card ? window.scrollY+card.getBoundingClientRect().top-position.top : position.scrollY;
+  window.scrollTo({top,behavior:'instant'});
+}
 for(const [k,label,type] of specs){const l=el('label',label),f=el(Array.isArray(type)?'select':'input');f.id='f_'+k;f.required=true;if(Array.isArray(type)){for(const v of type)f.append(el('option',v));}else{f.type=type;if(type==='number'){f.min='0';f.max='999999999';f.step='1';f.inputMode='numeric';}}l.append(f);$('fields').append(l);}
 function tx(mode,fn){return new Promise((resolve,reject)=>{const t=db.transaction('products',mode),r=fn(t.objectStore('products'));t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error);});}
 const eligible=p=>['メルカリ','ヤフオク','ラクマ'].includes(p);
@@ -24,11 +81,28 @@ function saleValidation(product, sale, editingId, currentDate=today()){
 function read(){const s={};for(const [k,,type] of specs){const v=$('f_'+k).value;s[k]=type==='number'?(v===''?null:Number(v)):v;}return s;}
 function calc(){const p=products.find(p=>String(p.id)===$('product').value);const auto=eligible($('f_platform').value)&&$('f_feeMode').value==='自動';$('f_fee').readOnly=auto;if(auto)$('f_fee').value=$('f_price').value===''?'':Math.floor(Number($('f_price').value)/10);const s=read();$('cost').textContent=p?'仕入値：'+yen(p.cost)+' ／ 仕入日：'+(p.date||'未入力'):'';if(!p||['price','fee','shipping','packing'].some(k=>s[k]===null)){$('estimate').textContent='金額を入力すると実利益を計算します。';return;}const v=profit(p,s);$('estimate').textContent=`実利益：${yen(v)} ／ ${s.price?(v/s.price*100).toFixed(1)+'%':'—'}`;}
 function fill(p){const s=p?.sale||{date:today(),platform:p?.platform==='未定'?'メルカリ':p?.platform||'メルカリ',price:p?.price??'',feeMode:eligible(p?.platform)?'自動':'手動',fee:p?.fee??'',shipping:p?.shipping??'',packing:0,status:'発送待ち'};for(const [k] of specs)$('f_'+k).value=s[k]??'';if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();}
-function edit(p){if(busy)return;editing=p?.sale?p.id:null;$('product').replaceChildren();const candidates=editing!==null?[p]:products.filter(x=>x.status!=='販売済'&&!x.sale);for(const x of candidates){const o=el('option',x.name+' ／ '+yen(x.cost));o.value=x.id;$('product').append(o);}if(!candidates.length){$('notice').textContent='販売登録できる在庫商品がありません。';return;}$('product').disabled=editing!==null;if(p)$('product').value=p.id;fill(products.find(x=>String(x.id)===$('product').value));$('editor').hidden=false;$('editor').scrollIntoView({block:'start'});}
+function edit(p,card){if(busy||photoPending)return;
+editorReturn=card ? {id:p.id,top:card.getBoundingClientRect().top,scrollY:window.scrollY} : null;
+editing=p?.sale?p.id:null;
+$('salePhotos').hidden=editing===null;
+photoDraft=[p?.photo??null,p?.photo2??null];
+$('salePhotoNotice').textContent='';
+$('salePhotoInput').value='';
+showPhotoDraft();$('product').replaceChildren();const candidates=editing!==null?[p]:products.filter(x=>x.status!=='販売済'&&!x.sale);for(const x of candidates){const o=el('option',x.name+' ／ '+yen(x.cost));o.value=x.id;$('product').append(o);}if(!candidates.length){$('notice').textContent='販売登録できる在庫商品がありません。';return;}$('product').disabled=editing!==null;if(p)$('product').value=p.id;fill(products.find(x=>String(x.id)===$('product').value));$('editor').hidden=false;$('editor').scrollIntoView({block:'start'});}
 $('product').onchange=()=>fill(products.find(x=>String(x.id)===$('product').value));$('form').oninput=calc;$('f_platform').onchange=()=>{$('f_feeMode').value=eligible($('f_platform').value)?'自動':'手動';if(!eligible($('f_platform').value))$('f_fee').value='';calc();};$('f_feeMode').onchange=()=>{if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();};
 const productList = window.createProductList($('list'), $('moreProducts'), render);
 function resetProductList() { productList.reset(); render(); }
-function render(){const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0), revenue=sum((p,s)=>s.price),net=sum(profit);$('stats').replaceChildren();for(const [k,v] of [['売上',yen(revenue)],['販売数',list.length+'点'],['販売分の仕入値',yen(sum(p=>p.cost))],['手数料・送料・梱包費',yen(sum((p,s)=>s.fee+s.shipping+s.packing))],['実利益',yen(net)],['実利益率',revenue?(net/revenue*100).toFixed(1)+'%':'—']]){const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);}const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');if(p.photo){const img=el('img');img.src=p.photo;img.alt='商品写真';r.append(img);}d.append(el('strong',p.name),el('p',`${s.date.replaceAll('-','/')} ｜ ${s.platform} ｜ ${s.status}`),el('p',`売上 ${yen(s.price)} ／ 仕入値 ${yen(p.cost)}`),el('p',`手数料 ${yen(s.fee)} ／ 送料 ${yen(s.shipping)} ／ 梱包 ${yen(s.packing)}`));const line=el('p',`実利益 ${yen(v)} ／ ${s.price?(v/s.price*100).toFixed(1)+'%':'—'}`);line.className=v<0?'negative':'positive';d.append(line);const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v-(p.price-p.cost-p.fee-p.shipping))}`));const b=el('button','編集');b.onclick=()=>edit(p);const c=el('button','販売取消');c.onclick=async()=>{if(busy||!confirm('販売を取り消し、在庫に戻しますか？'))return;busy=true;try{const q={...p,status:s.previousStatus==='出品中'?'出品中':'未出品'};delete q.sale;await tx('readwrite',o=>o.put(q));$('editor').hidden=true;await refresh();}catch{$('notice').textContent='取消に失敗しました。';}finally{busy=false;}};d.append(b,c);r.append(d);$('list').append(r);}}
+function render(){const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0), revenue=sum((p,s)=>s.price),net=sum(profit);$('stats').replaceChildren();for(const [k,v] of [['売上',yen(revenue)],['販売数',list.length+'点'],['販売分の仕入値',yen(sum(p=>p.cost))],['手数料・送料・梱包費',yen(sum((p,s)=>s.fee+s.shipping+s.packing))],['実利益',yen(net)],['実利益率',revenue?(net/revenue*100).toFixed(1)+'%':'—']]){const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);}const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
+const photos=[p.photo,p.photo2].filter(Boolean);
+if(photos.length){
+  const pictures=el('div');pictures.className='saleCardPhotos';
+  for(const [i,src] of photos.entries()){
+    const img=el('img');img.src=src;img.alt='商品写真'+(i+1);img.loading='lazy';pictures.append(img);
+  }
+  r.append(pictures);
+}d.append(el('strong',p.name),el('p',`${s.date.replaceAll('-','/')} ｜ ${s.platform} ｜ ${s.status}`),el('p',`売上 ${yen(s.price)} ／ 仕入値 ${yen(p.cost)}`),el('p',`手数料 ${yen(s.fee)} ／ 送料 ${yen(s.shipping)} ／ 梱包 ${yen(s.packing)}`));const line=el('p',`実利益 ${yen(v)} ／ ${s.price?(v/s.price*100).toFixed(1)+'%':'—'}`);line.className=v<0?'negative':'positive';d.append(line);const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v-(p.price-p.cost-p.fee-p.shipping))}`));const b=el('button','編集');b.dataset.editSale='';b.onclick=()=>edit(p,r);const c=el('button','販売取消');c.onclick=async()=>{if(busy||!confirm('販売を取り消し、在庫に戻しますか？'))return;busy=true;try{const q={...p,status:s.previousStatus==='出品中'?'出品中':'未出品'};delete q.sale;await tx('readwrite',o=>o.put(q));$('editor').hidden=true;await refresh();}catch{$('notice').textContent='取消に失敗しました。';}finally{busy=false;}};d.append(b,c);r.append(d);$('list').append(r);}}
 async function refresh(){products=await tx('readonly',o=>o.getAll());render();}
-$('month').value=today().slice(0,7);$('month').onchange=resetProductList;$('add').onclick=()=>edit(null);$('cancel').onclick=()=>{if(!busy)$('editor').hidden=true;};$('form').onsubmit=async e=>{e.preventDefault();if(busy)return;calc();const p=products.find(p=>String(p.id)===$('product').value),s=read();const validation=saleValidation(p,s,editing);if(validation)return alert(validation);busy=true;try{s.previousStatus=p.sale?.previousStatus||p.status;await tx('readwrite',o=>o.put({...p,status:'販売済',sale:s,updatedAt:new Date().toISOString()}));$('editor').hidden=true;$('month').value=s.date.slice(0,7);await refresh();$('notice').textContent='販売を保存しました。';}catch{$('notice').textContent='保存または再読込に失敗しました。';}finally{busy=false;}};
+$('month').value=today().slice(0,7);$('month').onchange=resetProductList;$('add').onclick=()=>edit(null);$('cancel').onclick=()=>{if(!busy&&!photoPending)closeSalesEditor();};$('form').onsubmit=async e=>{e.preventDefault();if(busy||photoPending)return;calc();const p=products.find(p=>String(p.id)===$('product').value),s=read();const validation=saleValidation(p,s,editing);if(validation)return alert(validation);busy=true;try{s.previousStatus=p.sale?.previousStatus||p.status;const photoChanges=editing===null ? {} : {photo:photoDraft[0],photo2:photoDraft[1]};
+await tx('readwrite',o=>o.put({...p,...photoChanges,status:'販売済',sale:s,updatedAt:new Date().toISOString()}));
+$('month').value=s.date.slice(0,7);await refresh();closeSalesEditor();$('notice').textContent='販売を保存しました。';}catch{$('notice').textContent='保存または再読込に失敗しました。';}finally{busy=false;}};
 $('add').disabled=true;const req=indexedDB.open('sedori_products_v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('products',{keyPath:'id'});req.onerror=()=>$('notice').textContent='商品データを開けません。';req.onsuccess=async()=>{db=req.result;try{await refresh();$('add').disabled=false;const id=new URLSearchParams(location.search).get('id');const p=products.find(p=>String(p.id)===id);if(p){if(p.sale){$('month').value=p.sale.date.slice(0,7);render();}edit(p);}window.startSedoriSaleImport(refresh, () => !busy && $('editor').hidden);}catch{$('notice').textContent='商品データの読み込みに失敗しました。';}};
