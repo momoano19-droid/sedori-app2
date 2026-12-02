@@ -16,11 +16,13 @@ window.sedoriSheetMonths = (() => {
     typeof value === 'number' ? {numberValue:value} : value.startsWith('=') ? {formulaValue:value} : {stringValue:value}};
   const rows = matrix => matrix.map(values => ({values:values.map(field)}));
 
-  function aggregate(titles, column, row) {
+  function aggregate(titles, label, row, layouts, core) {
     return '=SUM(' + titles.map(title => {
       const tab = quote(title) + '!';
-      return 'SUMIFS('+tab+'$'+column+':$'+column+','+tab+'$B:$B,">="&$A'+row+','+
-        tab+'$B:$B,"<"&EDATE($A'+row+',1),'+tab+'$F:$F,"<>")';
+      const columns=layouts.get(title);
+      const ref=label=>{const c=core.columnName(columns.indexOf(label));return tab+'$'+c+':$'+c;};
+      return 'SUMIFS('+ref(label)+','+ref('販売日')+',">="&$A'+row+','+
+        ref('販売日')+',"<"&EDATE($A'+row+',1),'+ref('販売金額')+',"<>"'+')';
     }).join(',') + ')';
   }
 
@@ -45,6 +47,18 @@ window.sedoriSheetMonths = (() => {
 
     const datedTabs = [...present,...missing].sort();
     const sources = [...datedTabs,unknown.title];
+    const existingHeaders = await api.tabHeaders(existing);
+    const layouts = new Map(existing.map((tab,index)=>[tab.title,existingHeaders[index]]));
+    for (const title of [...missing,unknown.title]) layouts.set(title,header[0]);
+    for (const title of sources) {
+      const labels=layouts.get(title);
+      if (!core.sheetLayout(labels || []) || !detailHeaders.every(label=>labels.indexOf(label)===labels.lastIndexOf(label)&&labels.includes(label))) {
+        throw Error(title+'の見出しを確認してください。');
+      }
+    }
+    const col=label=>core.columnName(header[0].indexOf(label));
+    const c=(label,row)=>col(label)+row;
+    const line=(label)=>header[0].indexOf(label);
     const expenses = new Map();
     let totalFound = false;
     for (const row of summaryRows.slice(1)) {
@@ -65,14 +79,14 @@ window.sedoriSheetMonths = (() => {
         {updateCells:{range:{sheetId,startRowIndex:3,endRowIndex:unknown.gridProperties.rowCount,
           startColumnIndex:0,endColumnIndex:22},rows:[],fields:'userEnteredValue'}},
         {updateCells:{start:{sheetId,rowIndex:1,columnIndex:1},rows:rows([[title+'　仕入れ・販売明細']]),fields:'userEnteredValue'}},
-        {repeatCell:{range:{sheetId,startRowIndex:3,endRowIndex:103,startColumnIndex:9,endColumnIndex:10},
-          cell:field('=IF(E4="","",SUM(G4:I4,U4))'),fields:'userEnteredValue'}},
-        {repeatCell:{range:{sheetId,startRowIndex:3,endRowIndex:103,startColumnIndex:21,endColumnIndex:22},
-          cell:field('=IF(OR(B4="",F4=""),"",F4-J4)'),fields:'userEnteredValue'}});
+        {repeatCell:{range:{sheetId,startRowIndex:3,endRowIndex:103,startColumnIndex:line('合計仕入値'),endColumnIndex:line('合計仕入値')+1},
+          cell:field('=IF('+c('商品名',4)+'="","",SUM('+['仕入金額','手数料','送料','取込梱包費'].map(label=>c(label,4)).join(',')+'))'),fields:'userEnteredValue'}},
+        {repeatCell:{range:{sheetId,startRowIndex:3,endRowIndex:103,startColumnIndex:line('商品利益'),endColumnIndex:line('商品利益')+1},
+          cell:field('=IF(OR('+c('販売日',4)+'="",'+c('販売金額',4)+'=""),"",'+c('販売金額',4)+'-'+c('合計仕入値',4)+')'),fields:'userEnteredValue'}});
     }
     const matrix = datedTabs.map((title,index) => {
       const row = index + 8, key = serial(title+'-01');
-      return [key,...Array.from('FGHIUV',column=>aggregate(sources,column,row)),expenses.get(key)??null,'=G'+row+'-H'+row];
+      return [key,...['販売金額','仕入金額','手数料','送料','取込梱包費','商品利益'].map(label=>aggregate(sources,label,row,layouts,core)),expenses.get(key)??null,'=G'+row+'-H'+row];
     });
     const end = matrix.length + 7;
     matrix.push(['全期間合計',...Array.from('BCDEFGHI',column=>'=SUM('+column+'8:'+column+end+')')]);
@@ -100,10 +114,11 @@ window.sedoriSheetMonths = (() => {
     const headers = await api.tabHeaders(targetTabs);
     for (const [index,tab] of targetTabs.entries()) {
       const header = headers[index];
-      if (!expectedHeaders.every((label,index)=>header?.[index]===label)) {
+      if (!expectedHeaders.every(label=>header?.includes(label)&&header.indexOf(label)===header.lastIndexOf(label))) {
         throw Error(tab.title+'の見出しが配布用ひな形と異なります。');
       }
     }
+    const positions=new Map(targetTabs.map((tab,index)=>[tab.title,headers[index]]));
     const sheets = await api.listingSheets(targetTabs,layouts,new Set(),links);
     const seen = new Set(links.map(link=>link.metadataValue));
     for (const sheet of sheets) for (const row of sheet.rows) {
@@ -137,7 +152,7 @@ window.sedoriSheetMonths = (() => {
       if (!sheet?.layout) throw Error(title+'の月タブを確認してください。');
       for (let offset=0;offset<entries.length;offset+=50) {
         const batch=entries.slice(offset,offset+50);
-        await api.importProductRows(sheet.tab.sheetId,sheet.appendRowIndex+offset,batch,sheet.tab.gridProperties.rowCount+offset);
+        await api.importProductRows(sheet.tab.sheetId,sheet.appendRowIndex+offset,batch,sheet.tab.gridProperties.rowCount+offset,positions.get(title),expectedHeaders);
         written+=batch.length;
       }
     }

@@ -842,7 +842,7 @@ window.sedoriSheetsSync = (() => {
       const result = await request(':batchUpdate',{requests},'管理表への書き込み');
       return {totalUpdatedCells:result.replies?.length ?? 0};
     }
-    function importProductRows(sheetId, startRow, data, rowCount) {
+    function importProductRows(sheetId, startRow, data, rowCount, header, canonical) {
       if (startRow < firstListingRow || !data.length) throw Error('商品行の追加位置を確認してください。');
       // Insert and write in the same batch so concurrent imports cannot overwrite an existing row.
       const requests = [];
@@ -851,17 +851,23 @@ window.sedoriSheetsSync = (() => {
       requests.push({insertDimension:{range:{sheetId,dimension:'ROWS',startIndex:startRow,
         endIndex:startRow+data.length},inheritFromBefore:false}});
       const amount = value => ({userEnteredValue:{numberValue:value}});
-      const dateColumns = new Set([0,1,15]);
+      const dates = new Set(['掲載日','販売日','仕入日']);
+      const position=label=>header.indexOf(label);
+      const cellRef=(label,row)=>columnName(position(label))+row;
       for (const [offset, entry] of data.entries()) {
         const rowIndex = startRow+offset, row = rowIndex+1;
-        const values = entry.cells.map((value,index)=>{
+        const values = header.map(label=>{
+          const value=entry.cells[canonical.indexOf(label)];
           const cell = value == null || value === '' ? {} : typeof value === 'number' ? amount(value) :
             {userEnteredValue:{stringValue:value}};
-          if (dateColumns.has(index)) cell.userEnteredFormat={numberFormat:{type:'DATE',pattern:'M/d'}};
+          if (dates.has(label)) cell.userEnteredFormat={numberFormat:{type:'DATE',pattern:'M/d'}};
           return cell;
         });
-        values[9]={userEnteredValue:{formulaValue:'=IF(E'+row+'="","",SUM(G'+row+':I'+row+',U'+row+'))'}};
-        values[21]={userEnteredValue:{formulaValue:'=IF(OR(B'+row+'="",F'+row+'=""),"",F'+row+'-J'+row+')'}};
+        const ref=label=>cellRef(label,row);
+        values[position('合計仕入値')]={userEnteredValue:{formulaValue:
+          '=IF('+ref('商品名')+'="","",SUM('+['仕入金額','手数料','送料','取込梱包費'].map(ref).join(',')+'))'}};
+        values[position('商品利益')]={userEnteredValue:{formulaValue:
+          '=IF(OR('+ref('販売日')+'="",'+ref('販売金額')+'=""),"",'+ref('販売金額')+'-'+ref('合計仕入値')+')'}};
         requests.push({updateCells:{start:{sheetId,rowIndex,columnIndex:0},rows:[{values}],
           fields:'userEnteredValue,userEnteredFormat.numberFormat'}});
         requests.push({createDeveloperMetadata:{developerMetadata:{
