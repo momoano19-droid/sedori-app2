@@ -99,7 +99,7 @@ button:disabled{opacity:.5}
 <p class="full-sync-only">紐付け済みの商品は、出品IDを入力した側から、もう一方の空欄に反映します。両方に異なるIDがある場合は要確認に表示します。</p>
 <p class="full-sync-only">管理表で修正した販売日・販売先・販売金額・手数料・送料はアプリに反映します。</p>
 <label class="full-sync-only"><input type="checkbox" id="addListed"> 未登録の出品中商品を出品月のシートに追加</label>
-<div class="actions"><button id="sync" type="button">今すぐ同期</button></div>
+<div class="actions"><button id="sync" type="button">今すぐ同期</button><button id="prepareMonths" class="full-sync-only" type="button">セラーブック商品を全件反映</button></div>
 <label class="full-sync-only"><input type="checkbox" id="auto"> この画面を開いている間は1分ごとに同期</label>
 <p id="last" role="status"></p>
 <ul id="issues"></ul>
@@ -107,7 +107,7 @@ button:disabled{opacity:.5}
 </div>
 </div>
 </main>
-<script src="./js/sheets-sync.js?v=step6-sheet-sale-corrections"></script>
-<script src="./js/sheets-sync-ui.js?v=step6-sheet-sync-shortcut"></script>
+<script src="./js/sheets-sync.js?v=step6-template-update"></script>
+<script src="./js/sheets-sale-auto.js?v=1"></script><script src="./js/sheets-months.js?v=2"></script><script src="./js/sheets-template-update.js?v=1"></script><script src="./js/sheets-sync-ui.js?v=step6-template-update"></script>
 </body>
 </html>
