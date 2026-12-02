@@ -484,7 +484,7 @@ window.sedoriSheetsSync = (() => {
             if (!blank(data.sale[field]) && next.sale[field]===data.sale[field]) values.sale[field]=data.sale[field];
           }
         }
-        next.sheetSaleSource={key:current?.sheetSaleSource?.key || key,book:workbook,row:position,values};
+        next.sheetSaleSource={key:current?.sheetSaleSource?.key || key,book:workbook,row:position,tab:sheet,values};
         used.add(id);
         if (current && JSON.stringify(current)===JSON.stringify(next)) { skipped++; continue; }
         next.updatedAt=new Date().toISOString();

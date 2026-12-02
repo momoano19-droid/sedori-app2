@@ -17,17 +17,35 @@ window.sedoriPurchaseDaily = (() => {
     return [];
   }
 
+  function sheetMonth(title) {
+    if (typeof title !== 'string') return '';
+    const label=title.normalize('NFKC').trim();
+    const western=/^(\d{4})[-年](\d{1,2})月?$/.exec(label);
+    const reiwa=/^R(\d+)\s*\.\s*(\d{1,2})月(?:仕入れ)?$/i.exec(label);
+    const match=western || reiwa;
+    if (!match || Number(match[2])<1 || Number(match[2])>12) return '';
+    return (western?match[1]:2018+Number(match[1]))+'-'+match[2].padStart(2,'0');
+  }
+
   function build(products) {
     const stores = new Map(readRows(storeKeys).filter(Boolean).map(store => [String(store.id), store.name]));
     const dayRows = new Map();
+    const monthlyRows = [];
+    let unassigned = 0;
     const unlinkedDays = new Set();
     const recognizedIds = new Set(products.map(product => product.purchaseId).filter(Boolean));
     const pending = window.sedoriPendingPurchaseLinks(products);
 
-    function add(date, method, source, cost) {
-      if (!isDate(date)) return;
+    function add(date, method, source, cost, tab) {
+      const validDate = isDate(date);
+      const tabMonth = sheetMonth(tab);
+      const month = tabMonth || (tab==='仕入日不明'?'':validDate?date.slice(0,7):'');
+      const amount = Number.isFinite(cost) && cost >= 0 ? cost : null;
+      if (month) monthlyRows.push({month,cost:amount,date:validDate&&date.startsWith(month)?date:null});
+      else unassigned++;
+      if (!validDate) return;
       if (!dayRows.has(date)) dayRows.set(date, []);
-      dayRows.get(date).push({ method, source, cost: Number.isFinite(cost) && cost >= 0 ? cost : null });
+      dayRows.get(date).push({ method, source, cost: amount });
     }
 
     for (const product of products) {
@@ -35,7 +53,7 @@ window.sedoriPurchaseDaily = (() => {
       const source = method === '店舗'
         ? stores.get(String(product.storeId)) || product.storeName || product.source || '店舗名未設定'
         : product.source || (method === '電脳' ? '仕入先未設定' : '仕入先なし');
-      add(product.date, method, source, product.cost);
+      add(product.date, method, source, product.cost, product.sheetSaleSource?.tab);
     }
     for (const log of pending) {
       recognizedIds.add(log.purchaseEstimate.purchaseId);
@@ -76,12 +94,10 @@ window.sedoriPurchaseDaily = (() => {
     }
 
     function month(month, throughDate = null) {
-      const rows = [];
-      for (const [date, entries] of dayRows) {
-        if (date.slice(0, 7) === month && (throughDate === null || date <= throughDate)) for (const entry of entries) rows.push(entry);
-      }
-      const { amount, count } = summarize(rows);
-      return { amount, count };
+      const rows = monthlyRows.filter(row => row.month===month && (!throughDate || !row.date || row.date<=throughDate));
+      const unlinkedCount = [...unlinkedDays].filter(date =>
+        date.slice(0, 7) === month && (throughDate === null || date <= throughDate)).length;
+      return { ...summarize(rows), unlinkedDays: unlinkedCount, unassigned };
     }
 
     return { day, month };
