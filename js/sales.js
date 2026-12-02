@@ -100,7 +100,25 @@ if(photos.length){
     const img=el('img');img.src=src;img.alt='商品写真'+(i+1);img.loading='lazy';pictures.append(img);
   }
   r.append(pictures);
-}d.append(el('strong',p.name),el('p',`${s.date.replaceAll('-','/')} ｜ ${s.platform} ｜ ${s.status}`),el('p',`売上 ${yen(s.price)} ／ 仕入値 ${yen(p.cost)}`),el('p',`手数料 ${yen(s.fee)} ／ 送料 ${yen(s.shipping)} ／ 梱包 ${yen(s.packing)}`));const line=el('p',`実利益 ${yen(v)} ／ ${s.price?(v/s.price*100).toFixed(1)+'%':'—'}`);line.className=v<0?'negative':'positive';d.append(line);const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v-(p.price-p.cost-p.fee-p.shipping))}`));const b=el('button','編集');b.dataset.editSale='';b.onclick=()=>edit(p,r);const c=el('button','販売取消');c.onclick=async()=>{if(busy||!confirm('販売を取り消し、在庫に戻しますか？'))return;busy=true;try{const q={...p,status:s.previousStatus==='出品中'?'出品中':'未出品'};delete q.sale;await tx('readwrite',o=>o.put(q));$('editor').hidden=true;await refresh();}catch{$('notice').textContent='取消に失敗しました。';}finally{busy=false;}};d.append(b,c);r.append(d);$('list').append(r);}}
+}
+const status=el('span',s.status);
+status.className='saleCardStatus';
+const metrics=el('div');
+metrics.className='saleCardMetrics';
+for(const [label,value] of [['仕入値',p.cost],['売上',s.price],['実利益',v]]){
+  const tile=el('div'), amount=el('strong',yen(value));
+  if(label==='実利益') amount.className=v<0?'negative':'positive';
+  tile.append(el('small',label),amount);metrics.append(tile);
+}
+d.append(el('strong',p.name),status,metrics,
+  el('p',`${s.date.replaceAll('-','/')} ｜ ${s.platform}`),
+  el('p',`手数料 ${yen(s.fee)} ／ 送料 ${yen(s.shipping)} ／ 梱包 ${yen(s.packing)}`),
+  el('p','実利益率 '+(s.price?(v/s.price*100).toFixed(1)+'%':'—')));
+const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v-(p.price-p.cost-p.fee-p.shipping))}`));const b=el('button','編集');b.dataset.editSale='';b.onclick=()=>edit(p,r);const c=el('button','販売取消');c.onclick=async()=>{if(busy||!confirm('販売を取り消し、在庫に戻しますか？'))return;busy=true;try{const q={...p,status:s.previousStatus==='出品中'?'出品中':'未出品'};delete q.sale;await tx('readwrite',o=>o.put(q));$('editor').hidden=true;await refresh();}catch{$('notice').textContent='取消に失敗しました。';}finally{busy=false;}};const more=el('details');
+more.append(el('summary','その他'),c);
+const actions=el('div');
+actions.className='saleCardActions';
+actions.append(b,more);r.append(d,actions);$('list').append(r);}}
 async function refresh(){products=await tx('readonly',o=>o.getAll());render();}
 $('month').value=today().slice(0,7);$('month').onchange=resetProductList;$('add').onclick=()=>edit(null);$('cancel').onclick=()=>{if(!busy&&!photoPending)closeSalesEditor();};$('form').onsubmit=async e=>{e.preventDefault();if(busy||photoPending)return;calc();const p=products.find(p=>String(p.id)===$('product').value),s=read();const validation=saleValidation(p,s,editing);if(validation)return alert(validation);busy=true;try{s.previousStatus=p.sale?.previousStatus||p.status;const photoChanges=editing===null ? {} : {photo:photoDraft[0],photo2:photoDraft[1]};
 await tx('readwrite',o=>o.put({...p,...photoChanges,status:'販売済',sale:s,updatedAt:new Date().toISOString()}));
