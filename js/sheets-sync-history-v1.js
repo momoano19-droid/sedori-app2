@@ -388,46 +388,111 @@ window.sedoriSheetsSync = (() => {
     } finally { db.close(); }
   }
 
-  async function saveHistoricalSales(rows,workbook) {
+  function syncSheetFields(current, previous, incoming, keys) {
+    const next = {...current};
+    for (const key of keys) {
+      const value = incoming[key];
+      if (!blank(value) && (blank(current[key]) || current[key] === previous?.[key])) next[key] = value;
+    }
+    return next;
+  }
+
+  async function saveHistoricalSales(rows, workbook, includeInventory = false) {
     const signature = p => p.sale ? JSON.stringify([normalize(p.name).toLowerCase(),p.sale.date,p.sale.price]) : '';
+    const nameKey = name => normalize(name).toLowerCase();
+    const index = (map, key, value) => {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(value);
+    };
+    const productFields = ['cost','date','listedDate','source','category','memo'];
+    const saleFields = ['fee','shipping','packing','platform','status'];
     return productsTransaction('readwrite',(request,store)=>{
-      const local=new Map(request.result.map(product=>[product.id,product]));
-      const signatures=new Set(request.result.map(signature).filter(Boolean));
-      const importedKeys=new Set(request.result.map(p=>p.sheetSaleSource?.key).filter(Boolean));
-      const ids=new Map(), counts=new Map();
-      for(const row of rows){
-        if(row.externalId) ids.set(row.externalId,(ids.get(row.externalId)||0)+1);
-        const key=signature(row);
-        counts.set(key,(counts.get(key)||0)+1);
+      const local = new Map(request.result.map(product=>[product.id,product]));
+      const signatures = new Map(), sourceKeys = new Map(), sourceRows = new Map(), localNames = new Map();
+      for (const product of local.values()) {
+        index(signatures,signature(product),product.id);
+        index(sourceKeys,product.sheetSaleSource?.key,product.id);
+        if (product.sheetSaleSource?.book === workbook) index(sourceRows,product.sheetSaleSource.row,product.id);
+        index(localNames,nameKey(product.name),product.id);
       }
-      let added=0, skipped=0;
-      const issues=[];
-      for(const row of rows){
-        const {externalId,sheet,...data}=row;
+      const ids = new Map(), sales = new Map(), names = new Map(), used = new Set();
+      const staged = JSON.parse(localStorage.getItem('sedori_sheet_listing_deletions_v1_' + workbook) || '[]');
+      const stagedIds = new Set(staged.map(item => item.id));
+      for (const row of rows) {
+        index(ids,row.externalId,row);
+        index(sales,signature(row),row);
+        index(names,nameKey(row.name),row);
+      }
+      let added = 0, updated = 0, skipped = 0;
+      const issues = [];
+      for (const row of rows) {
+        const {externalId,sheet,rowKey:position,...data}=row;
+        if (externalId && stagedIds.has(externalId)) { skipped++; continue; }
         const stamp=signature(row);
-        const key=JSON.stringify([workbook,externalId || stamp]);
-        const product=externalId ? local.get(externalId) : null;
-        if((externalId && ids.get(externalId)>1) || (!externalId && counts.get(stamp)>1) ||
-            (product && normalize(product.name)!==normalize(data.name))) {
-          issues.push(sheet+'／'+data.name+'（同じ販売候補またはIDの不一致）');continue;
+        const key=JSON.stringify([workbook,externalId || stamp || position]);
+        const bySignature=signatures.get(stamp) || [];
+        const bySource=sourceKeys.get(key) || [];
+        const byPosition=sourceRows.get(position) || [];
+        const byName=localNames.get(nameKey(data.name)) || [];
+        const fallback=includeInventory && names.get(nameKey(data.name))?.length===1 && byName.length===1 &&
+          !local.get(byName[0]).sale && !local.get(byName[0]).sheetSaleSource ? byName : [];
+        const linkedId=externalId && local.has(externalId) ? externalId : null;
+        const choices=linkedId?[linkedId]:bySource.length?bySource:bySignature.length?bySignature:byPosition.length?byPosition:fallback;
+        const current=choices.length===1?local.get(choices[0]):null;
+        const ambiguousPosition=!linkedId && !bySource.length && !bySignature.length && byPosition.length &&
+          names.get(nameKey(data.name)).length>1;
+        if ((externalId && ids.get(externalId).length>1) ||
+            (!linkedId && stamp && sales.get(stamp).length>1) || choices.length>1 || ambiguousPosition ||
+            (current && (used.has(current.id) || nameKey(current.name)!==nameKey(data.name))) ||
+            (!current && !externalId && !stamp && (names.get(nameKey(data.name)).length>1 || byName.length))) {
+          issues.push(sheet+'／'+data.name+'（商品を一意に確認できません）');
+          continue;
         }
-        if (product?.sale || importedKeys.has(key) || signatures.has(stamp)) {skipped++;continue;}
-        if (product?.date && product.date>data.sale.date) {
-          issues.push(sheet+'／'+data.name+'（販売日がアプリの仕入日より前）');continue;
+        if (!includeInventory && current?.sale) { skipped++; continue; }
+        if (current?.sale && data.sale && signature(current)!==stamp) {
+          issues.push(sheet+'／'+data.name+'（登録済みの販売日または販売金額と異なります）');
+          continue;
         }
-        const id=product?.id || crypto.randomUUID();
-        const now=new Date().toISOString();
-        const created=product || {id,name:data.name,cost:data.cost,date:data.date,listedDate:data.listedDate,
-          source:data.source,category:data.category,memo:data.memo,method:'',platform:data.sale.platform,
-          price:null,fee:null,shipping:null,photo:null,photo2:null,createdAt:now};
-        store.put({...created,status:'販売済',sale:{...data.sale,
-          previousStatus:product?.status==='出品中'?'出品中':'未出品'},
-          sheetSaleSource:{key},updatedAt:now});
-        signatures.add(stamp);
-        importedKeys.add(key);
-        added++;
+        if (current?.date && data.sale && current.date>data.sale.date) {
+          issues.push(sheet+'／'+data.name+'（販売日がアプリの仕入日より前）');
+          continue;
+        }
+        const prior=current?.sheetSaleSource?.values;
+        const id=current?.id || crypto.randomUUID();
+        const initial=current || {id,name:data.name,cost:null,date:'',listedDate:'',source:'',category:'',memo:'',
+          method:'',platform:data.sale?.platform || '未定',price:null,fee:null,shipping:null,photo:null,photo2:null,
+          status:data.listedDate?'出品中':'未出品',createdAt:new Date().toISOString()};
+        const next=syncSheetFields(initial,prior,data,data.sale?productFields:[...productFields,'price','fee','shipping']);
+        if (data.sale && !current?.sale && prior?.sale) {
+          issues.push(sheet+'／'+data.name+'（以前の販売記録がアプリ側にありません）');
+          continue;
+        }
+        if (data.sale) {
+          next.sale=current?.sale
+            ? syncSheetFields(current.sale,prior?.sale,data.sale,saleFields)
+            : {...data.sale,previousStatus:initial.status==='出品中'?'出品中':'未出品'};
+          next.status='販売済';
+        }
+        const values={...prior};
+        for (const field of [...productFields,'price','fee','shipping']) {
+          if (!blank(data[field]) && next[field]===data[field]) values[field]=data[field];
+        }
+        if (data.sale) {
+          values.sale={...values.sale,date:data.sale.date,price:data.sale.price};
+          for (const field of saleFields) {
+            if (!blank(data.sale[field]) && next.sale[field]===data.sale[field]) values.sale[field]=data.sale[field];
+          }
+        }
+        next.sheetSaleSource={key:current?.sheetSaleSource?.key || key,book:workbook,row:position,values};
+        used.add(id);
+        if (current && JSON.stringify(current)===JSON.stringify(next)) { skipped++; continue; }
+        next.updatedAt=new Date().toISOString();
+        store.put(next);
+        local.set(id,next);
+        if (current) updated++; else added++;
       }
-      return {added,skipped,issues};
+      return {added,updated,skipped,issues};
     });
   }
 

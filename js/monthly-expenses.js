@@ -2,7 +2,7 @@
 
 window.sedoriMonthlyExpenses = (() => {
   const key = 'sedori_other_expenses_v1';
-  const categories = ['梱包資材費（未計上分）', 'その他'];
+  const categories = ['梱包資材費（未計上分）', 'その他', '送料（未計上分）'];
   const idFor = (month, index) => 'sedori-month-expense:' + month + ':' + index;
 
   function read() {

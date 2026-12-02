@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id), today=()=>new Date(Date.now()+32400000).toISOString().slice(0,10), yen=n=>Number(n).toLocaleString('ja-JP')+'円';
+const $=id=>document.getElementById(id), today=()=>new Date(Date.now()+32400000).toISOString().slice(0,10), yen=n=>n==null?'未入力':Number(n).toLocaleString('ja-JP')+'円';
 const el=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e;};
 const specs=[['date','販売日','date'],['platform','販売先',['メルカリ','ヤフオク','ラクマ','Amazon','その他']],['price','販売価格（円）','number'],['feeMode','手数料計算',['自動','手動']],['fee','手数料（円）','number'],['shipping','送料（円）','number'],['packing','梱包費（円）','number'],['status','取引状況',['発送待ち','発送済み','取引完了']]];
 let db,products=[],editing=null,busy=false,photoPending=false,editorReturn;
@@ -60,10 +60,10 @@ function closeSalesEditor() {
   const top=card ? window.scrollY+card.getBoundingClientRect().top-position.top : position.scrollY;
   window.scrollTo({top,behavior:'instant'});
 }
-for(const [k,label,type] of specs){const l=el('label',label),f=el(Array.isArray(type)?'select':'input');f.id='f_'+k;f.required=true;if(Array.isArray(type)){for(const v of type)f.append(el('option',v));}else{f.type=type;if(type==='number'){f.min='0';f.max='999999999';f.step='1';f.inputMode='numeric';}}l.append(f);if(k==='packing')l.hidden=true;$('fields').append(l);}
+for(const [k,label,type] of specs){const l=el('label',label),f=el(Array.isArray(type)?'select':'input');f.id='f_'+k;f.required=!['fee','shipping','packing'].includes(k);if(Array.isArray(type)){for(const v of type)f.append(el('option',v));}else{f.type=type;if(type==='number'){f.min='0';f.max='999999999';f.step='1';f.inputMode='numeric';}}l.append(f);if(k==='packing')l.hidden=true;$('fields').append(l);}
 function tx(mode,fn){return new Promise((resolve,reject)=>{const t=db.transaction('products',mode),r=fn(t.objectStore('products'));t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error);});}
 const eligible=p=>['メルカリ','ヤフオク','ラクマ'].includes(p);
-const profit=(p,s)=>s.price-p.cost-s.fee-s.shipping-s.packing;
+const profit=(p,s)=>p.cost==null||s.fee==null ? null : s.price-p.cost-s.fee-(s.shipping??0)-(s.packing??0);
 function saleValidation(product, sale, editingId, currentDate=today()){
   if(!product) return '商品を選択してください。';
   if(!editingId&&product.sale) return 'この商品には販売記録があります。';
@@ -72,14 +72,14 @@ function saleValidation(product, sale, editingId, currentDate=today()){
   if(product.date&&sale.date<product.date){
     return '販売日が登録済みの仕入日（'+product.date.replaceAll('-','/')+'）より前です。仕入日と販売日を確認してください。';
   }
-  if(!['price','fee','shipping','packing'].every(key=>Number.isSafeInteger(sale[key])&&sale[key]>=0)){
+  if(!['price','fee','shipping','packing'].every(key=>(key!=='price'&&sale[key]===null)||(Number.isSafeInteger(sale[key])&&sale[key]>=0))){
     return '販売価格・手数料・送料・梱包費の金額を確認してください。';
   }
   return '';
 }
 
 function read(){const s={};for(const [k,,type] of specs){const v=$('f_'+k).value;s[k]=type==='number'?(v===''?null:Number(v)):v;}return s;}
-function calc(){const p=products.find(p=>String(p.id)===$('product').value);const auto=eligible($('f_platform').value)&&$('f_feeMode').value==='自動';$('f_fee').readOnly=auto;if(auto)$('f_fee').value=$('f_price').value===''?'':Math.floor(Number($('f_price').value)/10);const s=read();$('cost').textContent=p?'仕入値：'+yen(p.cost)+' ／ 仕入日：'+(p.date||'未入力'):'';if(!p||['price','fee','shipping','packing'].some(k=>s[k]===null)){$('estimate').textContent='金額を入力すると実利益を計算します。';return;}const v=profit(p,s);$('estimate').textContent=`実利益：${yen(v)} ／ ${s.price?(v/s.price*100).toFixed(1)+'%':'—'}`;}
+function calc(){const p=products.find(p=>String(p.id)===$('product').value);const auto=eligible($('f_platform').value)&&$('f_feeMode').value==='自動';$('f_fee').readOnly=auto;if(auto)$('f_fee').value=$('f_price').value===''?'':Math.floor(Number($('f_price').value)/10);const s=read();$('cost').textContent=p?'仕入値：'+yen(p.cost)+' ／ 仕入日：'+(p.date||'未入力'):'';if(!p||s.price===null||s.fee===null||p.cost==null){$('estimate').textContent='金額を入力すると実利益を計算します。';return;}const v=profit(p,s);$('estimate').textContent=`実利益：${yen(v)} ／ ${s.price&&v!==null?(v/s.price*100).toFixed(1)+'%':'—'}`;}
 function fill(p){const s=p?.sale||{date:today(),platform:p?.platform==='未定'?'メルカリ':p?.platform||'メルカリ',price:p?.price??'',feeMode:eligible(p?.platform)?'自動':'手動',fee:p?.fee??'',shipping:p?.shipping??'',packing:0,status:'発送待ち'};for(const [k] of specs)$('f_'+k).value=s[k]??'';if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();}
 function edit(p,card){if(busy||photoPending)return;
 editorReturn=card ? {id:p.id,top:card.getBoundingClientRect().top,scrollY:window.scrollY} : null;
@@ -93,7 +93,7 @@ $('product').onchange=()=>fill(products.find(x=>String(x.id)===$('product').valu
 const productList = window.createProductList($('list'), $('moreProducts'), render);
 function resetProductList() { productList.reset(); render(); }
 const monthlyExpenses=window.sedoriMonthlyExpenses;
-const monthlyExpenseInputs=[$('monthlyPacking'),$('monthlyOther')];
+const monthlyExpenseInputs=[$('monthlyPacking'),$('monthlyOther'),$('monthlyShipping')];
 let expenseFormMonth;
 
 function renderMonthlyExpenses(month, productProfit) {
@@ -113,7 +113,7 @@ function renderMonthlyExpenses(month, productProfit) {
     $('monthlyExpensePeriod').textContent=month.replace('-','年')+'月';
     $('saveMonthlyExpenses').disabled=!month;
     addMetric('月別経費の合計',yen(total));
-    addMetric('経費控除後利益',yen(productProfit-total));
+    addMetric('経費控除後利益',yen(productProfit===null?null:productProfit-total));
   } catch (error) {
     $('saveMonthlyExpenses').disabled=true;
     notice.textContent=error.message;
@@ -149,7 +149,7 @@ $('salesLayout').onchange=()=>{
   resetProductList();
 };
 
-function render(){const compact=$('salesLayout').value==='compact';const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0), revenue=sum((p,s)=>s.price),net=sum(profit);$('stats').replaceChildren();for(const [k,v] of [['売上',yen(revenue)],['販売数',list.length+'点'],['販売分の仕入値',yen(sum(p=>p.cost))],['手数料・送料・梱包費',yen(sum((p,s)=>s.fee+s.shipping+s.packing))],['実利益',yen(net)],['実利益率',revenue?(net/revenue*100).toFixed(1)+'%':'—']]){const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);}renderMonthlyExpenses($('month').value,net);const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
+function render(){const compact=$('salesLayout').value==='compact';const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0), revenue=sum((p,s)=>s.price),net=list.some(p=>profit(p,p.sale)===null)?null:sum(profit);$('stats').replaceChildren();for(const [k,v] of [['売上',yen(revenue)],['販売数',list.length+'点'],['販売分の仕入値',yen(sum(p=>p.cost))],['手数料・送料・梱包費',yen(sum((p,s)=>(s.fee??0)+(s.shipping??0)+(s.packing??0)))],['実利益',yen(net)],['実利益率',revenue&&net!==null?(net/revenue*100).toFixed(1)+'%':'—']]){const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);}renderMonthlyExpenses($('month').value,net);const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
 const photos=[p.photo,p.photo2].filter(Boolean);
 if(photos.length){
   const pictures=el('div');pictures.className='saleCardPhotos';
@@ -164,15 +164,15 @@ const metrics=el('div');
 metrics.className='saleCardMetrics';
 for(const [label,value] of [['仕入値',p.cost],['売上',s.price],['実利益',v]]){
   const tile=el('div'), amount=el('strong',yen(value));
-  if(label==='実利益') amount.className=v<0?'negative':'positive';
+  if(label==='実利益' && v!==null) amount.className=v<0?'negative':'positive';
   tile.append(el('small',label),amount);metrics.append(tile);
 }
 d.append(el('strong',p.name),status,metrics);
 if(!compact){d.append(
   el('p',`${s.date.replaceAll('-','/')} ｜ ${s.platform}`),
   el('p',`手数料 ${yen(s.fee)} ／ 送料 ${yen(s.shipping)} ／ 梱包 ${yen(s.packing)}`),
-  el('p','実利益率 '+(s.price?(v/s.price*100).toFixed(1)+'%':'—')));
-const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v-(p.price-p.cost-p.fee-p.shipping))}`));}
+  el('p','実利益率 '+(s.price&&v!==null?(v/s.price*100).toFixed(1)+'%':'—')));
+const days=(Date.parse(s.date)-Date.parse(p.date))/86400000;if(Number.isFinite(days))d.append(el('p',`販売まで ${days}日`));if([p.price,p.fee,p.shipping].every(Number.isFinite))d.append(el('p',`見込みとの差：${yen(v===null?null:v-(p.price-p.cost-p.fee-p.shipping))}`));}
 const b=el('button','編集');b.dataset.editSale='';b.onclick=()=>edit(p,r);const c=el('button','販売取消');c.onclick=async()=>{if(busy||!confirm('販売を取り消し、在庫に戻しますか？'))return;busy=true;try{const q={...p,status:s.previousStatus==='出品中'?'出品中':'未出品'};delete q.sale;await tx('readwrite',o=>o.put(q));$('editor').hidden=true;await refresh();}catch{$('notice').textContent='取消に失敗しました。';}finally{busy=false;}};const more=el('details');
 more.append(el('summary','その他'),c);
 const actions=el('div');

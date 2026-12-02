@@ -33,6 +33,7 @@ window.startSedoriSaleImport = (refresh, idle) => {
   const settingsKey = 'sedori_sheets_connection_v1';
   const status = document.getElementById('autoSaleStatus');
   let running = false;
+  let lastCheck = 0;
 
   function report(message, reconnect = false) {
     status.textContent = message;
@@ -45,7 +46,7 @@ window.startSedoriSaleImport = (refresh, idle) => {
   }
 
   async function pull() {
-    if (running || document.hidden || !idle()) return;
+    if (running || document.hidden || !idle() || Date.now()-lastCheck<60000) return;
     running = true;
     try {
       const settings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
@@ -56,52 +57,15 @@ window.startSedoriSaleImport = (refresh, idle) => {
         return;
       }
       const api = core.createApi(settings.book, token);
-      const [products, links] = await Promise.all([core.readProducts(), api.linkRows()]);
-      const listed = new Map(products.filter(p => p.status === '出品中' && !p.sale).map(p => [p.id, p]));
-      const counts = new Map();
-      const positions = new Map();
-      for (const link of links) {
-        const range = link.location?.dimensionRange;
-        const position = core.rowKey(range?.sheetId, range?.startIndex);
-        counts.set(link.metadataValue, (counts.get(link.metadataValue) || 0) + 1);
-        positions.set(position, (positions.get(position) || 0) + 1);
-      }
-      const candidates = links.filter(link => {
-        const range = link.location?.dimensionRange;
-        return listed.has(link.metadataValue) && counts.get(link.metadataValue) === 1 &&
-          range?.startIndex >= 3 && range.endIndex === range.startIndex + 1 &&
-          positions.get(core.rowKey(range.sheetId, range.startIndex)) === 1;
-      });
-      if (!candidates.length) return;
-
-      const sheetIds = new Set(candidates.map(link => link.location.dimensionRange.sheetId));
-      const [layouts, values] = await Promise.all([
-        api.tabs().then(tabs => api.layout(tabs.filter(tab => sheetIds.has(tab.sheetId)))),
-        api.lookup(candidates.map(link => link.metadataId), 'UNFORMATTED_VALUE')
-      ]);
-      const checkpoint = JSON.parse(localStorage.getItem(settingsKey + '_' + settings.book) || '{}');
-      const history = new Map(checkpoint.rows || []);
-      const updates = [];
-      for (const link of candidates) {
-        const layout = layouts.get(link.location.dimensionRange.sheetId);
-        const valuesRow = values.get(link.metadataId);
-        if (!layout || !valuesRow) continue;
-
-        const product = listed.get(link.metadataValue);
-        const row = core.sheetRecord(valuesRow, layout);
-        const rowProductId = row[core.productIdSlot];
-        if (rowProductId && rowProductId !== product.id) continue;
-        const {sale} = core.plan(product, row, row, history.get(link.metadataId));
-        if (sale) updates.push({before: product, sale, automatic: true});
-      }
-      if (!idle() || session.load(settings) !== token) return;
-      const applied = (await core.applySales(updates)).filter(Boolean).length;
-      if (applied) {
-        await refresh();
-        report('仕入れ管理表から販売情報を ' + applied + ' 件取り込みました。');
-      } else if (status.querySelector('a')) {
-        report('');
-      }
+      lastCheck = Date.now();
+      const pending = await window.sedoriHistoricalSales.read(api, core, settings.book, true);
+      if (document.hidden || !idle() || session.load(settings) !== token) return;
+      const result = await pending.save();
+      if (result.added || result.updated) await refresh();
+      const held = pending.issues.length + result.issues.length;
+      if (result.added || result.updated || held) {
+        report('管理表から追加 ' + result.added + '件 ／ 更新 ' + result.updated + '件 ／ 要確認 ' + held + '件');
+      } else if (status.querySelector('a')) report('');
     } catch (error) {
       if (error.status === 401) {
         session.clear();

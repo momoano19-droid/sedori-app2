@@ -11,31 +11,33 @@ window.sedoriHistoricalSales = (() => {
   };
   const markets = ['メルカリ','ヤフオク','ラクマ','Amazon','その他'];
 
-  function parseTab(tab, grid, core, links, today) {
+  function parseTab(tab, grid, core, links, today, includeInventory = false, knownNames = new Map()) {
     const header = (grid[0] || []).map(core.normalize);
     const column = Object.fromEntries(Object.entries(fields).map(([key,labels])=>
       [key,header.findIndex(label=>labels.includes(label))]));
-    if (['date','name','price','cost'].some(key=>column[key]<0)) return {valid:false,records:[],issues:[]};
+    if (['date','name','price'].some(key=>column[key]<0)) return {valid:false,records:[],issues:[]};
     const records=[], issues=[];
     for (const [offset,row] of grid.slice(1).entries()) {
       const get=key=>row[column[key]];
-      const name=core.normalize(get('name'));
+      const rowIndex=offset+3;
+      const linked=links.get(core.rowKey(tab.sheetId,rowIndex)) || [];
+      const sheetId=core.normalize(get('toolId'));
+      const name=core.normalize(get('name')) || knownNames.get(linked[0] || sheetId);
       if (!name || /^(合計|小計|総計|月計|年間合計)$/.test(name) ||
-          (blank(get('date')) && blank(get('price')))) continue;
+          (!includeInventory && (blank(get('date')) || blank(get('price'))))) continue;
       const rawDate=get('date');
       const date=core.parseSheetDate(typeof rawDate==='number'?Math.floor(rawDate):rawDate);
       const purchase=core.parseSheetDate(get('purchased'));
-      const price=get('price'), cost=get('cost'), fee=get('fee');
-      const shipping=blank(get('shipping')) ? 0 : get('shipping');
-      const packing=blank(get('packing')) ? 0 : get('packing');
-      const rowIndex=offset+3;
-      if (!date || date>today || (purchase && purchase>date) || !core.money(price) || price===0 ||
-          ![cost,fee,shipping,packing].every(core.money)) {
+      const optionalMoney=key=>blank(get(key))?null:get(key);
+      const price=optionalMoney('price'), cost=optionalMoney('cost'), fee=optionalMoney('fee');
+      const shipping=optionalMoney('shipping'), packing=optionalMoney('packing');
+      const completeSale = Boolean(date && price > 0);
+      if ((!blank(rawDate) && !date) || date>today || (purchase && date && purchase>date) ||
+          [price,cost,fee,shipping,packing].some(value=>value!==null&&!core.money(value)) ||
+          (!includeInventory && !completeSale)) {
         issues.push(tab.title+' '+(rowIndex+1)+'行／'+name+'（販売日・売上・仕入値・手数料・経費を確認）');
         continue;
       }
-      const linked=links.get(core.rowKey(tab.sheetId,rowIndex)) || [];
-      const sheetId=core.normalize(get('toolId'));
       if (linked.length>1 || (linked.length===1 && sheetId && linked[0]!==sheetId)) {
         issues.push(tab.title+' '+(rowIndex+1)+'行／'+name+'（ツールIDの不一致）');
         continue;
@@ -43,19 +45,20 @@ window.sedoriHistoricalSales = (() => {
       const platform=core.normalize(get('platform'));
       const status=core.normalize(get('state'));
       records.push({
-        externalId:linked[0] || sheetId, sheet:tab.title, name,cost,date:purchase,
+        externalId:linked[0] || sheetId, sheet:tab.title, rowKey:core.rowKey(tab.sheetId,rowIndex), name,cost,date:purchase,price,fee,shipping,
         listedDate:core.parseSheetDate(get('listed')),source:core.normalize(get('source')),
         category:core.normalize(get('category')),
         memo:[core.normalize(get('note')),platform && !markets.includes(platform) ? '管理表の販売先：'+platform : ''].filter(Boolean).join('\n'),
-        sale:{date,price,fee,shipping,packing,platform:markets.includes(platform)?platform:'その他',
-          status:['発送待ち','発送済み','取引完了'].includes(status)?status:'取引完了',feeMode:'手動'}
+        sale:completeSale?{date,price,fee,shipping,packing,platform:markets.includes(platform)?platform:'その他',
+          status:['発送待ち','発送済み','取引完了'].includes(status)?status:'取引完了',feeMode:'手動'}:null
       });
     }
     return {valid:true,records,issues};
   }
 
-  async function read(api, core, workbook) {
-    const [tabs, metadata]=await Promise.all([api.tabs(),api.linkRows()]);
+  async function read(api, core, workbook, includeInventory = false) {
+    const [tabs, metadata, products]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
+    const knownNames=new Map(products.map(product=>[product.id,product.name]));
     const links=new Map();
     for (const link of metadata) {
       const range=link.location?.dimensionRange;
@@ -71,7 +74,7 @@ window.sedoriHistoricalSales = (() => {
       const group=tabs.slice(start,start+10);
       const grids=await api.historyRanges(group);
       for(const [index,tab] of group.entries()) {
-        const result=parseTab(tab,grids[index] || [],core,links,today);
+        const result=parseTab(tab,grids[index] || [],core,links,today,includeInventory,knownNames);
         if (!result.valid) {
           issues.push(tab.title+'／販売明細の見出しが見つかりません。');
           continue;
@@ -82,7 +85,7 @@ window.sedoriHistoricalSales = (() => {
       }
     }
     if (!validTabs) throw Error('販売明細を含む月シートが見つかりません。');
-    return {records,issues,save:()=>core.saveHistoricalSales(records,workbook)};
+    return {records,issues,save:()=>core.saveHistoricalSales(records,workbook,includeInventory)};
   }
 
   return {read,parseTab};

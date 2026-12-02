@@ -371,9 +371,12 @@
         issues.push(error.message || '出品商品の行追加を確認してください。');
       }
     }
+    const incoming = await window.sedoriHistoricalSales.read(api,core,workbook,true);
+    const intake = await incoming.save();
+    issues.push(...incoming.issues,...intake.issues);
     const at=new Date().toISOString();
     localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history],listedRows}));
-    report('last',new Date(at).toLocaleString('ja-JP')+'　出品行の追加 '+added+'件 ／ 未出品に戻した商品 '+lifecycle.resetIds.length+'件 ／ 管理表の削除処理 '+lifecycle.dropped.length+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
+    report('last',new Date(at).toLocaleString('ja-JP')+'　管理表からの商品追加 '+intake.added+'件 ／ 更新 '+intake.updated+'件 ／ 出品行の追加 '+added+'件 ／ 未出品に戻した商品 '+lifecycle.resetIds.length+'件 ／ 管理表の削除処理 '+lifecycle.dropped.length+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{const item=document.createElement('li');item.textContent=issue;return item;}));
   }
 
@@ -396,7 +399,7 @@
     if (pending.records.length && !confirm('管理表の販売明細 '+pending.records.length+' 件を確認しました。販売日を基準にアプリへ取り込みますか？')) return;
     const result=await pending.save();
     const issues=[...pending.issues,...result.issues];
-    report('last','過去売上の取り込み '+result.added+'件 ／ 登録済み '+result.skipped+'件 ／ 要確認 '+issues.length+'件');
+    report('last','過去売上の取り込み '+result.added+'件 ／ 更新 '+result.updated+'件 ／ 登録済み '+result.skipped+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{
       const item=document.createElement('li');
       item.textContent=issue;
