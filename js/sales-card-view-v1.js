@@ -96,7 +96,7 @@ const monthlyExpenses=window.sedoriMonthlyExpenses;
 const monthlyExpenseInputs=[$('monthlyPacking'),$('monthlyOther'),$('monthlyShipping')];
 let expenseFormMonth;
 
-function renderMonthlyExpenses(month, productProfit) {
+function renderMonthlyExpenses(month, sold, purchaseCost) {
   const notice=$('monthlyExpenseNotice');
   function addMetric(label,value) {
     const card=el('div');
@@ -113,11 +113,13 @@ function renderMonthlyExpenses(month, productProfit) {
     $('monthlyExpensePeriod').textContent=month.replace('-','年')+'月';
     $('saveMonthlyExpenses').disabled=!month;
     addMetric('月別経費の合計',yen(total));
-    addMetric('経費控除後利益',yen(productProfit===null?null:productProfit-total));
+    const {net,revenue}=monthlyExpenses.profit(month,sold,purchaseCost);
+    addMetric('純利益',yen(net));
+    addMetric('純利益率',revenue?(net/revenue*100).toFixed(1)+'%':'—');
   } catch (error) {
     $('saveMonthlyExpenses').disabled=true;
     notice.textContent=error.message;
-    addMetric('経費控除後利益','算出不可');
+    addMetric('純利益','算出不可');
   }
 }
 
@@ -149,7 +151,15 @@ $('salesLayout').onchange=()=>{
   resetProductList();
 };
 
-function render(){const compact=$('salesLayout').value==='compact';const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0), revenue=sum((p,s)=>s.price),net=list.some(p=>profit(p,p.sale)===null)?null:sum(profit);$('stats').replaceChildren();for(const [k,v] of [['売上',yen(revenue)],['販売数',list.length+'点'],['販売分の仕入値',yen(sum(p=>p.cost))],['手数料・送料・梱包費',yen(sum((p,s)=>(s.fee??0)+(s.shipping??0)+(s.packing??0)))],['実利益',yen(net)],['実利益率',revenue&&net!==null?(net/revenue*100).toFixed(1)+'%':'—']]){const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);}renderMonthlyExpenses($('month').value,net);const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
+function render(){const compact=$('salesLayout').value==='compact';const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0);
+const month=$('month').value;
+const purchase=window.sedoriPurchaseDaily.build(products).month(month);
+$('stats').replaceChildren();
+for(const [k,v] of [['売上',yen(sum((p,s)=>s.price))],['販売数',list.length+'点'],['月間仕入金額',yen(purchase.amount)],['販売手数料',yen(sum((p,s)=>s.fee??0))],['送料・梱包費',yen(sum((p,s)=>(s.shipping??0)+(s.packing??0)))]]){
+ const d=el('div');d.append(el('small',k),el('strong',v));$('stats').append(d);
+}
+renderMonthlyExpenses(month,list.map(p=>p.sale),purchase.amount);
+const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
 const photos=[p.photo,p.photo2].filter(Boolean);
 if(photos.length){
   const pictures=el('div');pictures.className='saleCardPhotos';

@@ -37,5 +37,15 @@ window.sedoriMonthlyExpenses = (() => {
     localStorage.setItem(key,JSON.stringify(entries));
   }
 
-  return {key,summary,save};
+  function profit(month, sales, purchaseCost) {
+    const sumSale = key => sales.reduce((sum, sale) => sum + (sale[key] ?? 0), 0);
+    const revenue = sumSale('price');
+    const fees = sumSale('fee');
+    const shippingAndPacking = sumSale('shipping') + sumSale('packing');
+    const expenses = summary(month).total;
+    const totalCosts = purchaseCost + fees + shippingAndPacking + expenses;
+    return {revenue, fees, shippingAndPacking, expenses, totalCosts, net:revenue-totalCosts};
+  }
+
+  return {key,summary,save,profit};
 })();
