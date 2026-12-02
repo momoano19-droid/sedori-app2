@@ -176,19 +176,24 @@
     report('pair','紐付けました。');
   });
 
-  async function addListedRows(books,layouts,links,products,issues) {
+  async function addListedRows(books,layouts,links,products,issues,eligible,listedRows) {
     const linkedIds=new Set(links.map(link=>link.metadataValue));
-    const waiting=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id));
+    const waiting=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id) && eligible(product));
     if (!waiting.length) return 0;
     const months=new Set(waiting.map(product=>core.normalize(product.listedDate).slice(0,7).replace('/','-')));
     const sheets=await api.listingSheets(books,layouts,months,links);
-    const plan=core.newListingRows(products,links,sheets);
+    const plan=core.newListingRows(products,links,sheets,undefined,eligible);
     issues.push(...plan.issues);
     let added=0;
     for (const group of plan.groups) {
       try {
         await api.addListingRows(group);
         added+=group.entries.length;
+        for(const entry of group.entries){
+          const product=products.find(item=>item.id===entry.productId);
+          listedRows.push({id:product.id,name:core.normalize(product.name),listedDate:product.listedDate,
+            metadataId:core.listingMetadataId(product.id),sheetId:group.tab.sheetId});
+        }
       } catch (error) {
         if (error.status===401) throw error;
         issues.push(group.tab.title+'／'+error.message);
@@ -208,10 +213,18 @@
     await updateTemplate();
     const addListed=!sheetEntry && $('addListed').checked;
     const state=load(checkpointKey(),{}), history=new Map(state.rows || []);
-    const [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
+    let [books, initialLinks, local]=await Promise.all([api.tabs(),api.linkRows(),core.readProducts()]);
     const layouts=await api.layout(books);
     const readyTabs=books.filter(tab=>{const layout=layouts.get(tab.sheetId);return layout && (layout.idColumn!==null || layout.listing.length>0);});
-    const typed=await api.readIds(readyTabs,layouts);
+    let typed=await api.readIds(readyTabs,layouts);
+    const lifecycle=await window.sedoriListingRemovals.reconcile({
+      api,core,workbook,previous:state.listedRows || [],local,links:initialLinks,typed,layouts
+    });
+    if(lifecycle.dropped.length){
+      [books,initialLinks]=await Promise.all([api.tabs(),api.linkRows()]);
+      typed=await api.readIds(books.filter(tab=>readyTabs.some(ready=>ready.sheetId===tab.sheetId)),layouts);
+    }
+    if(lifecycle.resetIds.length) local=await core.readProducts();
     const listingIds=core.listingIndex(local);
     const marketplaceIds=core.listingIndex(local,true);
     const planned=core.newLinks(books,typed,initialLinks,local,listingIds,marketplaceIds);
@@ -233,15 +246,22 @@
       seenProducts.add(meta.metadataValue);
       seenRows.set(key,meta.metadataValue);
     }
-    const issues=[...planned.issues,...checked.issues], writes=[], sales=[];
+    const issues=[...lifecycle.issues,...planned.issues,...checked.issues], writes=[], sales=[], listedRows=[];
     for (const meta of linked) {
       const id=meta.metadataId, product=byId.get(meta.metadataValue), sheetRow=values.get(id), sheetFormula=formulas.get(id);
       const range=meta.location?.dimensionRange, layout=layouts.get(range?.sheetId);
+      if(lifecycle.held.has(meta.metadataValue)) continue;
       if (!product || !sheetRow || !sheetFormula || !layout || conflicts.has(meta.metadataValue) ||
           planned.blocked.has(core.rowKey(range.sheetId,range.startIndex))) {
         issues.push((product?.name || '商品未確認')+'／紐付け先を確認してください。'); continue;
       }
       const row=core.sheetRecord(sheetRow,layout), formula=core.sheetRecord(sheetFormula,layout);
+      if(product.status==='出品中' && !product.sale && layout.idColumn!==null &&
+          row[core.productIdSlot]===product.id && core.normalize(row[4])===core.normalize(product.name) &&
+          window.sedoriListingRemovals.unsold(row) && range.endIndex===range.startIndex+1) {
+        listedRows.push({id:product.id,name:core.normalize(product.name),listedDate:product.listedDate,
+          metadataId:id,sheetId:range.sheetId});
+      }
       const before=history.get(id);
       const idSlot=layout.idColumn===null ? null : core.productIdSlot;
       const listingSlots=layout.listing.map(field=>field.slot);
@@ -342,17 +362,18 @@
       } else issues.push(update.before.name+'／同期中に販売記録が変わりました。');
     }
     let added=0;
-    if (addListed) {
+    if (!sheetEntry) {
       try {
-        added=await addListedRows(books,layouts,linked,await core.readProducts(),issues);
+        added=await addListedRows(books,layouts,linked,await core.readProducts(),issues,
+          product=>addListed || product.relistSheetWorkbook===workbook,listedRows);
       } catch (error) {
         if (error.status===401) throw error;
         issues.push(error.message || '出品商品の行追加を確認してください。');
       }
     }
     const at=new Date().toISOString();
-    localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history]}));
-    report('last',new Date(at).toLocaleString('ja-JP')+'　出品行の追加 '+added+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
+    localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history],listedRows}));
+    report('last',new Date(at).toLocaleString('ja-JP')+'　出品行の追加 '+added+'件 ／ 未出品に戻した商品 '+lifecycle.resetIds.length+'件 ／ 管理表の削除処理 '+lifecycle.dropped.length+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{const item=document.createElement('li');item.textContent=issue;return item;}));
   }
 

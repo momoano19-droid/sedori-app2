@@ -298,11 +298,11 @@ window.sedoriSheetsSync = (() => {
     return month>=1 && month<=12 ? year+'-'+String(month).padStart(2,'0') : '';
   }
 
-  function newListingRows(products, links, sheets, day=today()) {
+  function newListingRows(products, links, sheets, day=today(), eligible=()=>true) {
     const names=new Set(), sheetKeys=new Set(), linkedIds=new Set(links.map(link=>link.metadataValue));
     const localMarketIds=listingIndex(products,true);
     const issues=[], groups=new Map(), nameCounts=new Map();
-    const candidates=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id));
+    const candidates=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id) && eligible(product));
     for (const product of candidates) {
       const name=normalize(product.name).toLowerCase();
       nameCounts.set(name,(nameCounts.get(name) || 0)+1);
@@ -343,7 +343,7 @@ window.sedoriSheetsSync = (() => {
       }
       if (!groups.has(tab.sheetId)) groups.set(tab.sheetId,{...sheet,entries:[]});
       const cells=[[0,dateSerial(listed)],[4,product.name.trim()],[6,product.cost],[productIdSlot,product.id]];
-      const shop=purchaseShop(product);
+      const shop=purchaseShop(product) || String(product.source || '').trim();
       if (shop) cells.push([10,shop]);
       for (const {market,slot} of marketsForSheet) {
         const ids=product.listingIds?.[market] || [];
@@ -411,6 +411,24 @@ window.sedoriSheetsSync = (() => {
   }
 
   const sameSale = (left,right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  async function markRemovedListings(products,workbook) {
+    if (!products.length) return [];
+    const expected=new Map(products.map(product=>[product.id,product]));
+    return productsTransaction('readwrite',(request,store)=>{
+      const changed=[];
+      for (const current of request.result) {
+        const original=expected.get(current.id);
+        if (!original || current.status!=='出品中' || current.sale ||
+            current.listedDate!==original.listedDate || current.updatedAt!==original.updatedAt ||
+            current.name!==original.name) continue;
+        store.put({...current,status:'未出品',listedDate:'',
+          relistSheetWorkbook:workbook,updatedAt:new Date().toISOString()});
+        changed.push(current.id);
+      }
+      return changed;
+    });
+  }
+
   async function applySales(updates) {
     if (!updates.length) return [];
     return productsTransaction('readwrite', (request,store) => {
@@ -756,10 +774,13 @@ window.sedoriSheetsSync = (() => {
       },'配布用管理表の更新履歴の確認');
       return (data.matchedDeveloperMetadata || []).map(match=>match.developerMetadata);
     }
+    const removeListedRow=(sheetId,rowIndex)=>request(':batchUpdate',{requests:[{deleteDimension:{
+      range:{sheetId,dimension:'ROWS',startIndex:rowIndex,endIndex:rowIndex+1}
+    }}]},'出品商品の行削除');
     const batchTemplateUpdate = requests => request(':batchUpdate',{requests},'配布用管理表の更新');
     const batchMonths = requests => request(':batchUpdate',{requests},'月タブと月次集計の更新');
-    return { tabs, allTabs, tabValues, tabHeaders, templateVersions, batchTemplateUpdate, batchMonths, importProductRows, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells, listingSheets, addListingRows };
+    return { tabs, allTabs, tabValues, tabHeaders, templateVersions, batchTemplateUpdate, removeListedRow, batchMonths, importProductRows, linkRows, ranges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells, listingSheets, addListingRows };
   }
 
-  return { plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, newListingRows, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, createApi };
+  return { listingMetadataId, plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, newListingRows, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, markRemovedListings, createApi };
 })();
