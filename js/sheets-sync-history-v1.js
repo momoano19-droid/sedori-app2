@@ -27,7 +27,7 @@ window.sedoriSheetsSync = (() => {
     const toolMatches = header.flatMap((label,index)=>[idHeading,previousIdHeading].includes(label)?[index]:[]);
     const listing = [{slot:listingIdSlot,label:listingHeading},...marketSlots].map(field=>({...field,column:header.indexOf(field.label)}));
     if (toolMatches.length>1 || listing.some(field=>header.lastIndexOf(field.label)!==field.column)) return null;
-    return {columns,idColumn:toolMatches[0]??null,listing:listing.filter(field=>field.column>=0)};
+    return {columns,quantityColumn:header.indexOf('購入数'),idColumn:toolMatches[0]??null,listing:listing.filter(field=>field.column>=0)};
   }
   function sheetRecord(row,layout) {
     const result = layout.columns.map(column=>row[column]);
@@ -667,48 +667,94 @@ window.sedoriSheetsSync = (() => {
           const inputColumns=new Set([...layout.columns,layout.idColumn,...layout.listing.map(field=>field.column)]);
           const copyFormula=(column,cell)=>formulaCell(cell) &&
             (costFormulaColumns.includes(column) || !inputColumns.has(column));
-          const templateIndex=bar.findIndex((row,offset)=>
-            !occupied.has(rowKey(tab.sheetId,offset+firstListingRow)) &&
-            costFormulaColumns.some(column=>formulaCell(row[column])) &&
-            row.every((cell,column)=>blank(cell) || copyFormula(column,cell) ||
-              (column===layout.columns[2] && cell==='メルカリ')));
+          const reusable=bar.flatMap((row,offset)=>{
+            const rowIndex=offset+firstListingRow;
+            const isDefault=(cell,column)=>
+              (column===layout.columns[2] && cell==='メルカリ') ||
+              (column===layout.columns[3] && cell==='中古') ||
+              (column===layout.columns[10] && cell==='オフハウス') ||
+              (column===layout.quantityColumn && cell===1);
+            if (occupied.has(rowKey(tab.sheetId,rowIndex)) ||
+                !costFormulaColumns.some(column=>formulaCell(row[column])) ||
+                !row.every((cell,column)=>blank(cell) || copyFormula(column,cell) || isDefault(cell,column))) return [];
+            return [{rowIndex,row}];
+          });
+          const templateIndex=reusable.length?reusable[0].rowIndex-firstListingRow:-1;
           const template=templateIndex<0 ? null : {
             rowIndex:templateIndex+firstListingRow,
             formulaColumns:bar[templateIndex].flatMap((cell,column)=>copyFormula(column,cell) ? [column] : [])
           };
-          sheets.push({tab,layout,rows,template,appendRowIndex});
+          sheets.push({tab,layout,rows,template,reusable,appendRowIndex});
         }
       }
       sheets.push(...tabs.filter(tab=>!layouts.has(tab.sheetId)).map(tab=>({tab,rows:[]})));
       return sheets;
     }
 
-    function addListingRows({tab,layout,template,entries,appendRowIndex:start}) {
+    async function addListingRows({tab,layout,template,entries,reusable=[],appendRowIndex:start}) {
       const sheetId=tab.sheetId, count=entries.length, end=start+count;
-      // Insert inside the data region, then move the new rows to its end.
-      const empty=start===firstListingRow;
-      const singleRow=start===firstListingRow+1;
-      const insertAt=empty ? start+1 : singleRow ? start : start-1;
-      const inserted={sheetId,dimension:'ROWS',startIndex:insertAt,endIndex:insertAt+count};
+      const reuse=reusable.length>=count;
+      const chosen=reuse?reusable.slice(0,count):[];
       const requests=[];
-      const extra=inserted.endIndex-tab.gridProperties.rowCount;
-      if (extra>0) requests.push({appendDimension:{sheetId,dimension:'ROWS',length:extra}});
-      requests.push({insertDimension:{range:inserted,inheritFromBefore:!empty}});
-      if (!singleRow) requests.push({moveDimension:{source:inserted,destinationIndex:empty ? start : end}});
-      const templateRow=template.rowIndex+(template.rowIndex>=start ? count : 0);
-      const source={sheetId,startRowIndex:templateRow,endRowIndex:templateRow+1,startColumnIndex:0,endColumnIndex:tab.gridProperties.columnCount};
-      const destination={...source,startRowIndex:start,endRowIndex:end};
-      for (const pasteType of ['PASTE_FORMAT','PASTE_DATA_VALIDATION']) requests.push({copyPaste:{source,destination,pasteType}});
-      for (const startColumnIndex of template.formulaColumns) {
-        const columns={startColumnIndex,endColumnIndex:startColumnIndex+1};
-        requests.push({copyPaste:{source:{...source,...columns},destination:{...destination,...columns},pasteType:'PASTE_FORMULA'}});
+      if (reuse) {
+        const result=await request('/values/'+encodeURIComponent(quote(tab.title)+'!A4:'+columnName(tab.gridProperties.columnCount-1)+tab.gridProperties.rowCount)+
+          '?valueRenderOption=FORMULA',undefined,'空欄行の再確認');
+        const current=result.values || [];
+        const links=await linkRows();
+        const same=(a,b)=>JSON.stringify(a.map(value=>value??''))===JSON.stringify(b.map(value=>value??''));
+        if (chosen.some(({rowIndex,row})=>!same(current[rowIndex-firstListingRow] || [],row) ||
+            links.some(link=>link.location.dimensionRange.sheetId===sheetId &&
+              link.location.dimensionRange.startIndex===rowIndex))) {
+          throw Error('同期中に空欄行が変わりました。もう一度同期してください。');
+        }
+      } else {
+        // Insert inside the data region, then move the new rows to its end.
+        const empty=start===firstListingRow;
+        const singleRow=start===firstListingRow+1;
+        const insertAt=empty ? start+1 : singleRow ? start : start-1;
+        const inserted={sheetId,dimension:'ROWS',startIndex:insertAt,endIndex:insertAt+count};
+        const extra=inserted.endIndex-tab.gridProperties.rowCount;
+        if (extra>0) requests.push({appendDimension:{sheetId,dimension:'ROWS',length:extra}});
+        requests.push({insertDimension:{range:inserted,inheritFromBefore:!empty}});
+        if (!singleRow) requests.push({moveDimension:{source:inserted,destinationIndex:empty ? start : end}});
+        const templateRow=template.rowIndex+(template.rowIndex>=start ? count : 0);
+        const source={sheetId,startRowIndex:templateRow,endRowIndex:templateRow+1,startColumnIndex:0,endColumnIndex:tab.gridProperties.columnCount};
+        const destination={...source,startRowIndex:start,endRowIndex:end};
+        for (const pasteType of ['PASTE_FORMAT','PASTE_DATA_VALIDATION']) requests.push({copyPaste:{source,destination,pasteType}});
+        for (const startColumnIndex of template.formulaColumns) {
+          const columns={startColumnIndex,endColumnIndex:startColumnIndex+1};
+          requests.push({copyPaste:{source:{...source,...columns},destination:{...destination,...columns},pasteType:'PASTE_FORMULA'}});
+        }
+      }
+      const shopColumn=layout.columns[10];
+      const shopRows=[...new Set(entries.flatMap((entry,offset)=>entry.cells.some(([slot])=>slot===10)
+        ? [reuse?chosen[offset].rowIndex:template.rowIndex] : []))];
+      const shopRules=new Map();
+      if (shopRows.length) {
+        const params=new URLSearchParams({fields:'sheets(data(startRow,rowData(values(dataValidation))))'});
+        // One cell per range keeps the validation read small even on large monthly tabs.
+        for (const row of shopRows) params.append('ranges',quote(tab.title)+'!'+columnName(shopColumn)+(row+1));
+        const data=await request('?'+params,undefined,'購入ショップ欄の入力規則を確認');
+        for (const grid of data.sheets?.[0]?.data || []) {
+          const rule=grid.rowData?.[0]?.values?.[0]?.dataValidation;
+          if (rule) shopRules.set(grid.startRow,rule);
+        }
       }
       for (const [offset,entry] of entries.entries()) {
-        const rowIndex=start+offset;
+        const rowIndex=reuse?chosen[offset].rowIndex:start+offset;
         for (const [slot,value] of entry.cells) {
           const columnIndex=physicalColumn(layout,slot);
           const cell={userEnteredValue:typeof value==='number' ? {numberValue:value} : {stringValue:value}};
           let fields='userEnteredValue';
+          if (slot===10) {
+            const rule=shopRules.get(reuse?rowIndex:template.rowIndex);
+            const options=rule?.condition?.values;
+            if (rule?.condition?.type==='ONE_OF_LIST' && options &&
+                !options.some(option=>option.userEnteredValue===value)) {
+              cell.dataValidation={...rule,condition:{...rule.condition,values:[...options,{userEnteredValue:value}]}};
+              fields+=',dataValidation';
+            }
+          }
           if (slot===0) {
             cell.userEnteredFormat={numberFormat:{type:'DATE',pattern:'M/d'}};
             fields+=',userEnteredFormat.numberFormat';
