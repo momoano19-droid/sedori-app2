@@ -80,7 +80,7 @@ function saleValidation(product, sale, editingId, currentDate=today()){
 
 function read(){const s={};for(const [k,,type] of specs){const v=$('f_'+k).value;s[k]=type==='number'?(v===''?null:Number(v)):v;}return s;}
 function calc(){const p=products.find(p=>String(p.id)===$('product').value);const auto=eligible($('f_platform').value)&&$('f_feeMode').value==='自動';$('f_fee').readOnly=auto;if(auto)$('f_fee').value=$('f_price').value===''?'':Math.floor(Number($('f_price').value)/10);const s=read();$('cost').textContent=p?'仕入値：'+yen(p.cost)+' ／ 仕入日：'+(p.date||'未入力'):'';if(!p||s.price===null||s.fee===null||p.cost==null){$('estimate').textContent='金額を入力すると実利益を計算します。';return;}const v=profit(p,s);$('estimate').textContent=`実利益：${yen(v)} ／ ${s.price&&v!==null?(v/s.price*100).toFixed(1)+'%':'—'}`;}
-function fill(p){const s=p?.sale||{date:today(),platform:p?.platform==='未定'?'メルカリ':p?.platform||'メルカリ',price:p?.price??'',feeMode:eligible(p?.platform)?'自動':'手動',fee:p?.fee??'',shipping:p?.shipping??'',packing:0,status:'発送待ち'};for(const [k] of specs)$('f_'+k).value=s[k]??'';if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();}
+function fill(p){window.renderProductEditIds($('editorProductIds'),editing===null?null:p);const s=p?.sale||{date:today(),platform:p?.platform==='未定'?'メルカリ':p?.platform||'メルカリ',price:p?.price??'',feeMode:eligible(p?.platform)?'自動':'手動',fee:p?.fee??'',shipping:p?.shipping??'',packing:0,status:'発送待ち'};for(const [k] of specs)$('f_'+k).value=s[k]??'';if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();}
 function edit(p,card){if(busy||photoPending)return;
 editorReturn=card ? {id:p.id,top:card.getBoundingClientRect().top,scrollY:window.scrollY} : null;
 editing=p?.sale?p.id:null;
