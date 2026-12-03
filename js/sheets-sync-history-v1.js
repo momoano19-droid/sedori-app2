@@ -647,6 +647,7 @@ window.sedoriSheetsSync = (() => {
           const rows=(data.valueRanges[index]?.values || []).map(row=>sheetRecord(row,layout));
           const bar=targetRows.get(tab.sheetId) || [];
           let appendRowIndex=firstListingRow;
+          const productRows=new Set();
           for (const [offset,row] of rows.entries()) {
             const name=normalize(row[4]);
             if (/^(合計|小計|総計|月計)$/.test(name)) continue;
@@ -655,12 +656,14 @@ window.sedoriSheetsSync = (() => {
             if (name || normalize(row[productIdSlot]) || listingKeys(row).length ||
                 date(row[0]) || date(row[1]) || hasPrice) {
               appendRowIndex=firstListingRow+offset+1;
+              productRows.add(firstListingRow+offset);
             }
           }
           for (const link of links) {
             const range=link.location.dimensionRange;
             if (range.sheetId===tab.sheetId && range.startIndex>=firstListingRow) {
               appendRowIndex=Math.max(appendRowIndex,range.startIndex+1);
+              productRows.add(range.startIndex);
             }
           }
           const costFormulaColumns=[layout.columns[7],layout.columns[9]];
@@ -684,17 +687,19 @@ window.sedoriSheetsSync = (() => {
             rowIndex:templateIndex+firstListingRow,
             formulaColumns:bar[templateIndex].flatMap((cell,column)=>copyFormula(column,cell) ? [column] : [])
           };
-          sheets.push({tab,layout,rows,template,reusable,appendRowIndex});
+          let firstAvailableRow=firstListingRow;
+          while (productRows.has(firstAvailableRow)) firstAvailableRow++;
+          sheets.push({tab,layout,rows,template,reusable,appendRowIndex,firstAvailableRow});
         }
       }
       sheets.push(...tabs.filter(tab=>!layouts.has(tab.sheetId)).map(tab=>({tab,rows:[]})));
       return sheets;
     }
 
-    async function addListingRows({tab,layout,template,entries,reusable=[],appendRowIndex:start}) {
+    async function addListingRows({tab,layout,template,entries,reusable=[],firstAvailableRow:start}) {
       const sheetId=tab.sheetId, count=entries.length, end=start+count;
-      const reuse=reusable.length>=count;
-      const chosen=reuse?reusable.slice(0,count):[];
+      const chosen=reusable.filter(({rowIndex})=>rowIndex>=start && rowIndex<end);
+      const reuse=chosen.length===count && chosen.every(({rowIndex},offset)=>rowIndex===start+offset);
       const requests=[];
       if (reuse) {
         const result=await request('/values/'+encodeURIComponent(quote(tab.title)+'!A4:'+columnName(tab.gridProperties.columnCount-1)+tab.gridProperties.rowCount)+
