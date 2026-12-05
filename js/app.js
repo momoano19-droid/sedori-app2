@@ -539,7 +539,6 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
       </div>
 
       ${renderStoreDwellInfo(s.id)}
-      <div class="mt8"><button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="openStoreProduct(${idx})">📦 商品登録</button></div>
       <div class="row2 mt10 storeDwellActionRow">
         ${renderTodayToggleButton(idx, s.today)}
         ${renderStoreExitButton(idx, s.id)}
@@ -547,7 +546,7 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
 
       <div class="row2 mt8">
         <button ${makeButtonStyle("#dff7e8", "#129b52")} onclick="visit(${idx})">訪問＋</button>
-        <button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="itemsPlus(${idx})">個数＋</button>
+        <button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="itemsPlus(${idx})">仕入れ＋</button>
       </div>
 
       <div class="row2 mt8">
@@ -625,7 +624,6 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
       </div>
 
       ${renderStoreDwellInfo(s.id)}
-      <div class="mt8"><button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="openStoreProduct(${idx})">📦 商品登録</button></div>
       <div class="row2 mt10 storeDwellActionRow">
         ${renderTodayToggleButton(idx, s.today)}
         ${renderStoreExitButton(idx, s.id)}
@@ -637,7 +635,7 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
       </div>
 
       <div class="row2 mt8">
-        <button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="itemsPlus(${idx})">個数＋</button>
+        <button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="itemsPlus(${idx})">仕入れ＋</button>
         <button ${makeButtonStyle("#eef1f7", "#1f2340")} onclick="itemsMinus(${idx})">個数−</button>
       </div>
 
@@ -1659,5 +1657,3 @@ window.addEventListener("load", () => {
     if (e.target === el) closeHelp();
   });
 });
-
-function openStoreProduct(i){const s=stores[i];if(s)location.href="./inventory.html?storeId="+encodeURIComponent(s.id);}

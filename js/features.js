@@ -2193,10 +2193,11 @@ function itemsPlus(i) {
     const purchaseDwellLink = resolvePurchaseDwellLink(s.id, purchaseRecordedAt);
 
     const purchaseId = typeof ensureId === "function" ? ensureId() : crypto.randomUUID();
-    if (result.batch) {
+    const detailedItems = result.items || result.batch;
+    if (detailedItems?.some(item=>item.photos.length)) {
       try {
         const db=await qtyPhotoDB();
-        try {await new Promise((resolve,reject)=>{const t=db.transaction('photos','readwrite');for(const r of result.batch)if(r.photos.length)t.objectStore('photos').add({id:r.id,images:r.photos});t.oncomplete=resolve;t.onabort=t.onerror=()=>reject(t.error);});} finally {db.close();}
+        try {await new Promise((resolve,reject)=>{const t=db.transaction('photos','readwrite');for(const r of detailedItems)if(r.photos.length)t.objectStore('photos').add({id:r.id,images:r.photos});t.oncomplete=resolve;t.onabort=t.onerror=()=>reject(t.error);});} finally {db.close();}
       } catch(e){alert('写真を保存できませんでした。仕入れは登録していません。');return;}
     }
     if (result.photos?.length) {try {await saveQtyPhotos(purchaseId,result.photos);} catch(e){alert('写真を保存できませんでした。仕入れは登録していません。');return;}}
@@ -2206,10 +2207,20 @@ function itemsPlus(i) {
     s.lastVisitDate = tokyoDateStr();
 
     addLog(s.id, "success", 1);
-    if(result.batch){
+    if(result.items){
+      for(const item of result.items){
+        addLog(s.id,"items",1);
+        const data=item.data || {};
+        logs[logs.length-1].purchaseEstimate={
+          pendingDetail:true,productDraft:item.data,name:data.name||'',cost:data.cost??null,price:data.price??null,
+          fee:data.fee??null,shipping:data.shipping??null,purchaseId:item.id,batchId:purchaseId,
+          qty:1,visitId:purchaseDwellLink?.id||"",categoryMap:{[item.category]:1},photoCount:item.photos.length
+        };
+      }
+    } else if(result.batch){
       for(const r of result.batch){addLog(s.id,"items",1);logs[logs.length-1].purchaseEstimate={...r.estimate,purchaseId:r.id,batchId:purchaseId,qty:1,visitId:purchaseDwellLink?.id||"",categoryMap:{[r.category]:1},photoCount:r.photos.length};}
     } else addLog(s.id, "items", n);
-    if (result.estimate && !result.batch) {
+    if (result.estimate && !detailedItems) {
       const itemLog = logs[logs.length - 1];
       itemLog.purchaseEstimate = { ...result.estimate, purchaseId, qty: n, visitId: purchaseDwellLink?.id || "", categoryMap: {...catMap}, photoCount: result.photos?.length || 0 };
     }
@@ -2237,6 +2248,13 @@ function itemsPlus(i) {
 
     saveAll();
     render();
+    if (result.items) {
+      try {
+        await window.savePurchaseInventory(result.items,s,tokyoDateStr(),purchaseDwellLink?.id||"");
+      } catch {
+        alert('店舗実績は保存済みです。在庫への登録は「店舗仕入れから商品登録」から続けてください。');
+      }
+    }
   });
 }
 
@@ -2643,6 +2661,9 @@ function ensureQtyCategoryModal() {
       </div>
 
       <div class="qtyCategorySectionTitle">利益入力</div>
+      <details id="qtyProductRegistration" style="margin:10px 0">
+        <summary>商品登録・利益計算（任意）</summary>
+      </details>
       <details id="qtyEstimatePanel" style="margin:10px 0">
         <summary>仕入値・販売予定価格から計算</summary>
         <div style="display:grid;gap:8px;padding:8px 0">
@@ -2721,6 +2742,8 @@ function updateQtyEstimateGuard() {
   return valid;
 }
 
+let qtyProductEntry = null;
+
 function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimate = false }) {
   ensureQtyCategoryModal();
 
@@ -2732,6 +2755,12 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
 
   const estimatePanel = document.getElementById("qtyEstimatePanel");
   document.getElementById("qtyBatchOpen").hidden = !allowEstimate;
+  const productRegistration=document.getElementById("qtyProductRegistration");
+  productRegistration.open=false;
+  productRegistration.hidden=!allowEstimate;
+  while (productRegistration.children.length>1) productRegistration.lastElementChild.remove();
+  qtyProductEntry=allowEstimate?window.createPurchaseEntry(productRegistration):null;
+  productRegistration.ontoggle=()=>qtyProductEntry?.render(qtyCategoryCurrentQty,qtyCategorySelected);
   estimatePanel.hidden = !allowEstimate;
   estimatePanel.open = false;
   for (const id of ["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateShipping"]) document.getElementById(id).value = "";
@@ -2925,6 +2954,7 @@ function changeQtyCategoryCount(cat, delta) {
 }
 
 function updateQtyAssignedSummary() {
+  qtyProductEntry?.render(qtyCategoryCurrentQty,qtyCategorySelected);
   renderQtyPhotos();updateQtyEstimateGuard();
   const total = Object.values(qtyCategorySelected).reduce((sum, v) => sum + Number(v || 0), 0);
   const remain = qtyCategoryCurrentQty - total;
@@ -3022,12 +3052,29 @@ function confirmQtyCategoryModal() {
       return;
     }
   }
+  let items;
+  let profit=clampNonNeg(qtyCategoryProfit || 0);
+  if (qtyProductEntry) {
+    try { items=qtyProductEntry.collect(qtyCategoryCurrentQty,resultMap); }
+    catch(error) { alert(error.message); return; }
+    if (estimate && !items.some(item=>item.data)) {
+      items=undefined; // Preserve the existing estimate/photo workflow.
+    } else {
+      if (estimate && (items.some(item=>item.data) || qtyPhotos.length)) {
+        alert('商品別の入力を使う場合は、従来の計算欄を閉じてください。'); return;
+      }
+      if (items.length && items.every(item=>item.data?.profit!=null)) {
+        const sum=items.reduce((amount,item)=>amount+item.data.profit,0);
+        if (sum>=0 && Number.isSafeInteger(sum)) profit=sum;
+      }
+    }
+  }
   closeQtyCategoryModal({
-    estimate,
+    items,estimate,
     photos: [...qtyPhotos],
     qty: qtyCategoryCurrentQty,
     categoryMap: resultMap,
-    profit: clampNonNeg(qtyCategoryProfit || 0)
+    profit
   });
 }
 
