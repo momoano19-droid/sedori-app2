@@ -189,9 +189,28 @@ async function updateInventoryProduct(id, change, message) {
       tx.oncomplete = () => resolve(Boolean(next));
       tx.onabort = () => reject(tx.error);
     });
-    productList.reset();
-    await refresh();
+    const cards = Array.from($('items').children);
+    const index = cards.findIndex(card => card.dataset.productId === id);
+    const card = cards[index];
+    const next = cards[index + 1];
+    const previous = cards[index - 1];
+    const scrollY = window.scrollY;
+    const cardTop = card?.getBoundingClientRect().top;
+    const previousTop = previous?.getBoundingClientRect().top;
+
     notice(updated ? message : '商品の状態が変わりました。一覧を確認してください。');
+    await refresh();
+    if (card) {
+      // Keep the loaded page count and replace the removed card with its neighbor.
+      const rendered = new Map(Array.from($('items').children).map(row => [row.dataset.productId, row]));
+      const sameCard = rendered.get(id);
+      const nextCard = next && rendered.get(next.dataset.productId);
+      const previousCard = previous && rendered.get(previous.dataset.productId);
+      const anchor = sameCard || nextCard || previousCard;
+      const anchorTop = sameCard ? cardTop : nextCard ? Math.max(0, cardTop) : previousTop;
+      const top = anchor ? window.scrollY + anchor.getBoundingClientRect().top - anchorTop : scrollY;
+      window.scrollTo({top, behavior:'instant'});
+    }
   } catch {
     notice('在庫の表示設定を保存できませんでした。');
   } finally {
