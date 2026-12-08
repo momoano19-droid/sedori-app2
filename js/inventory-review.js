@@ -33,12 +33,16 @@ window.sedoriInventoryReview = (() => {
     else throw new Error('対象月を確認してください。');
   }
 
+  function isExcluded(product) {
+    return product.inventoryExcluded === true && !product.sale && product.status !== '販売済';
+  }
+
   function needsReview(product, throughMonth) {
     if (!throughMonth || !product.sheetSaleSource || product.sale || product.status === '販売済' ||
-        product.inventoryConfirmed || product.method || product.purchaseId || product.sellerbookImport) return false;
+        isExcluded(product) || product.inventoryConfirmed || product.method || product.purchaseId || product.sellerbookImport) return false;
     const sourceMonth = month(product);
     return Boolean(sourceMonth && sourceMonth <= throughMonth);
   }
 
-  return {cutoff, setCutoff, needsReview};
+  return {cutoff, setCutoff, needsReview, isExcluded};
 })();

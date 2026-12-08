@@ -3,7 +3,7 @@
 function dashboardStock(rows) {
   const review = window.sedoriInventoryReview;
   const month = review.cutoff();
-  return rows.filter(product => !product.sale && product.status !== '販売済' && !review.needsReview(product, month));
+  return rows.filter(product => !product.sale && product.status !== '販売済' && !review.isExcluded(product) && !review.needsReview(product, month));
 }
 (()=>{
 const $=id=>document.getElementById(id), today=()=>new Date(Date.now()+32400000).toISOString().slice(0,10), yen=n=>n==null?'未入力':n.toLocaleString('ja-JP')+'円', pct=(a,b)=>a!==null&&b?(a/b*100).toFixed(1)+'%':'—';

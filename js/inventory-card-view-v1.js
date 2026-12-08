@@ -39,13 +39,14 @@ function render(){renderPurchaseLinks();
 const reviewMonth = inventoryReview.cutoff();
 const reviewIds = new Set(products.filter(product => inventoryReview.needsReview(product, reviewMonth)).map(product => product.id));
 $('reviewStatus').textContent = reviewMonth ? `要確認 ${reviewIds.size}件` : '対象月は未設定です。';
-const active=products.filter(p=>p.status!=='販売済'&&!reviewIds.has(p.id)), sum=k=>active.reduce((a,p)=>a+(p[k]??0),0), known=active.filter(p=>profit(p)!==null);$('stats').replaceChildren();for(const [k,v] of [['在庫商品数',active.length+'点'],['在庫仕入総額',yen(sum('cost'))],['販売予定総額',yen(sum('price'))],['見込み利益（計算済）',yen(known.reduce((a,p)=>a+profit(p),0))+' / '+known.length+'点'],['未出品 / 出品中',active.filter(p=>p.status==='未出品').length+' / '+active.filter(p=>p.status==='出品中').length+'点'],['長期在庫（30日以上）',active.filter(p=>age(p)>=30).length+'点']]){const d=el('div');d.append(el('small',k),el('h3',v));$('stats').append(d);}
+const active=products.filter(p=>p.status!=='販売済'&&!inventoryReview.isExcluded(p)&&!reviewIds.has(p.id)), sum=k=>active.reduce((a,p)=>a+(p[k]??0),0), known=active.filter(p=>profit(p)!==null);$('stats').replaceChildren();for(const [k,v] of [['在庫商品数',active.length+'点'],['在庫仕入総額',yen(sum('cost'))],['販売予定総額',yen(sum('price'))],['見込み利益（計算済）',yen(known.reduce((a,p)=>a+profit(p),0))+' / '+known.length+'点'],['未出品 / 出品中',active.filter(p=>p.status==='未出品').length+' / '+active.filter(p=>p.status==='出品中').length+'点'],['長期在庫（30日以上）',active.filter(p=>age(p)>=30).length+'点']]){const d=el('div');d.append(el('small',k),el('h3',v));$('stats').append(d);}
 optionsFor('categoryFilter','category');optionsFor('platformFilter','platform');const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, cat=$('categoryFilter').value, platform=$('platformFilter').value, method=$('methodFilter').value, minAge=Number($('ageFilter').value), compact=$('layout').value==='compact';const matchesStatus = p => {
+  if (inventoryReview.isExcluded(p)) return filter === 'excluded';
   if (reviewIds.has(p.id)) return filter === 'needs-review' || !filter;
   if (filter === 'in-stock') return p.status !== '販売済';
   return !filter || p.status === filter;
 };
-const list=products.filter(p=>matchesStatus(p)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;const visible = productList.rows(list);$('items').replaceChildren();if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of visible){const row=el('article');row.className='invitem'+(compact?' compact':'');row.dataset.productId=p.id;if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);if(reviewIds.has(p.id)){status.textContent='要確認';}const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags);
+const list=products.filter(p=>matchesStatus(p)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;const visible = productList.rows(list);$('items').replaceChildren();if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of visible){const row=el('article');row.className='invitem'+(compact?' compact':'');row.dataset.productId=p.id;if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);if(inventoryReview.isExcluded(p)){status.textContent='在庫から除外済み';}else if(reviewIds.has(p.id)){status.textContent='要確認';}const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags);
 const metrics=el('div');metrics.className='invCardMetrics';
 const expectedProfit=profit(p);
 for(const [label,value,tone] of [
@@ -60,9 +61,21 @@ for(const [label,value,tone] of [
 }
 d.append(metrics);if(!compact){d.append(el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`));const m=margin(p);if(m!==null)d.append(el('p','見込み利益率 '+m.toFixed(1)+'%'));const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport&&p.sale)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');if(p.status!=='出品中')quick.className='invActionListed';quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};const sale=el('button','販売登録');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);const b=el('button','編集');b.dataset.editProduct='';b.onclick=()=>edit(p,row);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm(p.status==='出品中' ? 'この商品を削除しますか？ 連携済みの管理表の商品行は次回の同期で削除されます。' : 'この商品を削除しますか？'))return;busy=true;try{window.sedoriListingRemovals.stage(p);await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};del.className='invActionDelete';
 const more=el('details');more.className='invCardMore';
-more.append(el('summary','その他'),del);
+const exclude = el('button','在庫から外す（販売日不明）');
+exclude.type = 'button';
+exclude.onclick = () => {
+  if (confirm(`「${p.name}」を在庫一覧と在庫集計から外しますか？`)) {
+    setInventoryExclusion(p.id, true);
+  }
+};
+more.append(el('summary','その他'),exclude,del);
 const actions=el('div');actions.className='invCardActions';
-if (reviewIds.has(p.id)) {
+if (inventoryReview.isExcluded(p)) {
+  const restore = el('button','除外を解除');
+  restore.type = 'button';
+  restore.onclick = () => setInventoryExclusion(p.id, false);
+  actions.append(restore,sale,b);
+} else if (reviewIds.has(p.id)) {
   const confirmStock = el('button','在庫ありと確認');
   confirmStock.className = 'invActionListed';
   confirmStock.onclick = () => confirmInventoryProduct(p.id);
@@ -137,26 +150,38 @@ function purchaseDateEditor(product) {
 
 function notice(t){$('notice').textContent=t;}
 async function refresh(){products=await transaction('readonly',s=>s.getAll());render();}
-async function confirmInventoryProduct(id) {
+function confirmInventoryProduct(id) {
+  return updateInventoryProduct(id, product =>
+    inventoryReview.needsReview(product, inventoryReview.cutoff()) ? {...product, inventoryConfirmed:true} : null,
+    '確認した商品を在庫一覧に表示しました。');
+}
+function setInventoryExclusion(id, excluded) {
+  return updateInventoryProduct(id, product => {
+    if (product.sale || product.status === '販売済') return null;
+    return {...product, inventoryExcluded:excluded};
+  }, excluded ? '在庫一覧と在庫集計から外しました。' : '在庫からの除外を解除しました。');
+}
+async function updateInventoryProduct(id, change, message) {
   if (busy || !db) return;
   busy = true;
   try {
-    await new Promise((resolve, reject) => {
+    const updated = await new Promise((resolve, reject) => {
       const tx = db.transaction('products','readwrite');
       const store = tx.objectStore('products');
       const read = store.get(id);
+      let next;
       read.onsuccess = () => {
-        if (read.result && inventoryReview.needsReview(read.result, inventoryReview.cutoff())) {
-          store.put({...read.result, inventoryConfirmed:true});
-        }
+        if (read.result) next = change(read.result);
+        if (next) store.put(next);
       };
-      tx.oncomplete = resolve;
+      tx.oncomplete = () => resolve(Boolean(next));
       tx.onabort = () => reject(tx.error);
     });
+    productList.reset();
     await refresh();
-    notice('確認した商品を在庫一覧に表示しました。');
+    notice(updated ? message : '商品の状態が変わりました。一覧を確認してください。');
   } catch {
-    notice('在庫の確認結果を保存できませんでした。');
+    notice('在庫の表示設定を保存できませんでした。');
   } finally {
     busy = false;
   }
