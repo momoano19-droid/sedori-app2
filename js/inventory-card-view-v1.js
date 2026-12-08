@@ -123,7 +123,7 @@ function closeInventoryEditor() {
 
 function edit(p,card){if(busy||photoPending)return;
 editorReturn=card ? {id:p.id,top:card.getBoundingClientRect().top,scrollY:window.scrollY} : null;
-linkedDraft=null;editing=p;for(const key of ['date','cost']) $('f_'+key).required=!p?.sheetSaleSource;photo=p?.photo||null;photo2=p?.photo2||null;$('form').reset();window.renderProductEditIds($('editorProductIds'),p);for(const [k] of specs){if(p&&p[k]!=null){const f=$('f_'+k);if(k==='storeId'&&p[k]&&!Array.from(f.options).some(o=>o.value===p[k])){const o=el('option',p.storeName||'過去の店舗');o.value=p[k];f.append(o);}f.value=p[k];}}if(!p){$('f_date').value=new Date(Date.now()+9*3600000).toISOString().slice(0,10);}$('f_shipping').value=p?.shipping??0;$('f_feeMode').value=p?.fee!=null&&(p.feeMode==='手動'||p.fee!==defaultFee(p.price))?'手動':'自動';if(!p){const active=readLocal('active_store_dwell_v1',null);const sid=new URLSearchParams(location.search).get('storeId')||String(active?.storeId||'');if(storeList.some(s=>String(s.id)===sid))$('f_storeId').value=sid;}visitOptions(p?.visitId||'',!p);syncFee();$('editor').hidden=false;preview();estimate();$('editor').scrollIntoView({block:'start'});}
+linkedDraft=null;cancelDraft.hidden=true;editing=p;for(const key of ['date','cost']) $('f_'+key).required=!p?.sheetSaleSource;photo=p?.photo||null;photo2=p?.photo2||null;$('form').reset();window.renderProductEditIds($('editorProductIds'),p);for(const [k] of specs){if(p&&p[k]!=null){const f=$('f_'+k);if(k==='storeId'&&p[k]&&!Array.from(f.options).some(o=>o.value===p[k])){const o=el('option',p.storeName||'過去の店舗');o.value=p[k];f.append(o);}f.value=p[k];}}if(!p){$('f_date').value=new Date(Date.now()+9*3600000).toISOString().slice(0,10);}$('f_shipping').value=p?.shipping??0;$('f_feeMode').value=p?.fee!=null&&(p.feeMode==='手動'||p.fee!==defaultFee(p.price))?'手動':'自動';if(!p){const active=readLocal('active_store_dwell_v1',null);const sid=new URLSearchParams(location.search).get('storeId')||String(active?.storeId||'');if(storeList.some(s=>String(s.id)===sid))$('f_storeId').value=sid;}visitOptions(p?.visitId||'',!p);syncFee();$('editor').hidden=false;preview();estimate();$('editor').scrollIntoView({block:'start'});}
 $('add').onclick=()=>edit(null);$('cancel').onclick=()=>{if(!busy&&!photoPending)closeInventoryEditor();};$('removePhoto').onclick=()=>{if(photoPending||busy)return;photo=null;$('photo').value='';preview();};$('removePhoto2').onclick=()=>{if(photoPending||busy)return;photo2=null;$('photo').value='';preview();};$('search').oninput=resetProductList;$('filter').onchange=resetProductList;$('form').oninput=estimate;
 function syncFee(){
   const p=read();
@@ -140,7 +140,66 @@ $('form').onsubmit=async e=>{e.preventDefault();if(busy||photoPending||!db)retur
 const purchaseLinks=el('details');purchaseLinks.className='invwide';purchaseLinks.style.cssText='margin:12px 0;padding:12px;border:1px solid #ccd5e5;border-radius:12px';
 const purchaseSummary=el('summary','店舗仕入れから商品登録');const purchaseBody=el('div');purchaseLinks.append(purchaseSummary,purchaseBody);$('items').before(purchaseLinks);
 function pendingPurchaseLinks(){return window.sedoriPendingPurchaseLinks(products);}
-async function readPurchasePhotos(id){const d=await new Promise((resolve,reject)=>{const r=indexedDB.open('sedori_purchase_photos_v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});try{return await new Promise((resolve,reject)=>{const t=d.transaction('photos','readonly'),r=t.objectStore('photos').get(id);t.oncomplete=()=>resolve(r.result?.images||[]);t.onabort=t.onerror=()=>reject(t.error);});}finally{d.close();}}
-function renderPurchaseLinks(){const rows=pendingPurchaseLinks();purchaseSummary.textContent=`店舗仕入れから商品登録（${rows.length}件）`;purchaseBody.replaceChildren(el('p','単品・まとめ仕入れの商品を1点ずつ引き継ぎます。店舗実績は再加算しません。旧形式の複数点記録は対象外です。'));for(const l of rows){const e=l.purchaseEstimate,store=storeList.find(s=>String(s.id)===String(l.storeId));const b=el('button');b.type='button';b.style.cssText='display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0;white-space:normal;overflow-wrap:anywhere;text-align:left;height:auto';const top=el('span',`${l.date} ｜ ${Object.keys(e.categoryMap||{})[0]||'未分類'}・1点`);top.style.cssText='display:block;font-size:.85em;font-weight:normal';const name=el('span',store?.name||'過去の店舗');name.style.display='block';const bottom=el('span',`${yen(e.cost)}${e.photoCount?` ｜ 写真${e.photoCount}枚`:""} → 商品登録`);bottom.style.display='block';b.append(top,name,bottom);b.onclick=async()=>{if(busy||photoPending)return;let images=[]; {busy=true;try{images=await readPurchasePhotos(e.purchaseId);if(e.photoCount && images.length!==Number(e.photoCount))throw Error('missing');}catch{alert('仕入れ写真を読み込めませんでした。');return;}finally{busy=false;}}edit(null);photo=images[0]||null;photo2=images[1]||null;preview();linkedDraft={id:'purchase:'+e.purchaseId,purchaseId:e.purchaseId};$('f_date').value=l.date;$('f_method').value='店舗';if(store)$('f_storeId').value=String(store.id);else {$('f_storeId').value='';$('f_source').value='過去の店舗 '+String(l.storeId);}$('f_category').value=Object.keys(e.categoryMap||{})[0]||'';$('f_name').value=e.name||'';$('f_cost').value=e.cost??'';$('f_price').value=e.price??'';$('f_feeMode').value=e.fee==null?'自動':'手動';$('f_fee').value=e.fee??'';$('f_shipping').value=e.shipping??0;if(e.productDraft){for(const key of ['maker','model','platform','condition','payment','status','listedDate','memo','feeMode'])if(e.productDraft[key]!=null)$('f_'+key).value=e.productDraft[key];}visitOptions(e.visitId||'',false);syncFee();};purchaseBody.append(b);readPurchasePhotos(e.purchaseId).then(images=>{if(images.length)bottom.textContent=`${yen(e.cost)} ｜ 写真${images.length}枚 → 商品登録`;else if(e.photoCount)bottom.textContent=`${yen(e.cost)} ｜ 写真読み込み不可 → 商品登録`;}).catch(()=>{bottom.textContent=`${yen(e.cost)} ｜ 写真確認不可 → 商品登録`;});}}
+function openPurchasePhotos() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('sedori_purchase_photos_v1', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('photos', {keyPath:'id'});
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function purchasePhotos(mode, operation) {
+  const database = await openPurchasePhotos();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = database.transaction('photos', mode);
+      const result = operation(tx.objectStore('photos'));
+      tx.oncomplete = () => resolve(result?.result);
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+async function readPurchasePhotos(id) {
+  const record = await purchasePhotos('readonly', store => store.get(id));
+  return record?.images || [];
+}
+async function cancelPendingPurchase(id) {
+  if (busy || photoPending || !db) return;
+  busy = true;
+  try {
+    const currentProducts = await transaction('readonly', store => store.getAll());
+    const cancellation = window.preparePurchaseCancellation(id, currentProducts);
+    if (!confirm(`${cancellation.date} ｜ ${cancellation.storeName}\n仕入れ${cancellation.qty}点・利益${yen(cancellation.profit)}の記録を取り消します。\n店舗の仕入れ実績と登録待ちから消えます。この操作は元に戻せません。`)) return;
+    cancellation.save();
+    if (linkedDraft && cancellation.ids.includes(linkedDraft.purchaseId)) {
+      linkedDraft = null;
+      closeInventoryEditor();
+    }
+    renderPurchaseLinks();
+    try {
+      await purchasePhotos('readwrite', store => {
+        for (const photoId of cancellation.ids) store.delete(photoId);
+      });
+      notice('仕入れ記録を取り消しました。');
+    } catch {
+      notice('仕入れ記録は取り消しました。保存済み写真の削除に失敗しました。');
+    }
+  } catch (error) {
+    alert(error.message || '仕入れ記録を取り消せませんでした。');
+  } finally {
+    busy = false;
+  }
+}
+const cancelDraft = el('button', '仕入れ記録を取り消す');
+cancelDraft.type = 'button';
+cancelDraft.className = 'invActionDelete';
+cancelDraft.hidden = true;
+cancelDraft.onclick = () => {
+  if (linkedDraft) cancelPendingPurchase(linkedDraft.purchaseId);
+};
+$('cancel').after(cancelDraft);
+function renderPurchaseLinks(){const rows=pendingPurchaseLinks();purchaseSummary.textContent=`店舗仕入れから商品登録（${rows.length}件）`;purchaseBody.replaceChildren(el('p','単品・まとめ仕入れの商品を1点ずつ引き継ぎます。店舗実績は再加算しません。旧形式の複数点記録は対象外です。'));for(const l of rows){const e=l.purchaseEstimate,store=storeList.find(s=>String(s.id)===String(l.storeId));const b=el('button');b.type='button';b.style.cssText='display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0;white-space:normal;overflow-wrap:anywhere;text-align:left;height:auto';const top=el('span',`${l.date} ｜ ${Object.keys(e.categoryMap||{})[0]||'未分類'}・1点`);top.style.cssText='display:block;font-size:.85em;font-weight:normal';const name=el('span',store?.name||'過去の店舗');name.style.display='block';const bottom=el('span',`${yen(e.cost)}${e.photoCount?` ｜ 写真${e.photoCount}枚`:""} → 商品登録`);bottom.style.display='block';b.append(top,name,bottom);b.onclick=async()=>{if(busy||photoPending)return;let images=[]; {busy=true;try{images=await readPurchasePhotos(e.purchaseId);if(e.photoCount && images.length!==Number(e.photoCount))throw Error('missing');}catch{alert('仕入れ写真を読み込めませんでした。');return;}finally{busy=false;}}edit(null);photo=images[0]||null;photo2=images[1]||null;preview();linkedDraft={id:'purchase:'+e.purchaseId,purchaseId:e.purchaseId};cancelDraft.hidden=false;$('f_date').value=l.date;$('f_method').value='店舗';if(store)$('f_storeId').value=String(store.id);else {$('f_storeId').value='';$('f_source').value='過去の店舗 '+String(l.storeId);}$('f_category').value=Object.keys(e.categoryMap||{})[0]||'';$('f_name').value=e.name||'';$('f_cost').value=e.cost??'';$('f_price').value=e.price??'';$('f_feeMode').value=e.fee==null?'自動':'手動';$('f_fee').value=e.fee??'';$('f_shipping').value=e.shipping??0;if(e.productDraft){for(const key of ['maker','model','platform','condition','payment','status','listedDate','memo','feeMode'])if(e.productDraft[key]!=null)$('f_'+key).value=e.productDraft[key];}visitOptions(e.visitId||'',false);syncFee();};const remove = el('button', '仕入れ記録を取り消す');remove.type = 'button';remove.className = 'invActionDelete';remove.onclick = () => cancelPendingPurchase(e.purchaseId);purchaseBody.append(b, remove);readPurchasePhotos(e.purchaseId).then(images=>{if(images.length)bottom.textContent=`${yen(e.cost)} ｜ 写真${images.length}枚 → 商品登録`;else if(e.photoCount)bottom.textContent=`${yen(e.cost)} ｜ 写真読み込み不可 → 商品登録`;}).catch(()=>{bottom.textContent=`${yen(e.cost)} ｜ 写真確認不可 → 商品登録`;});}}
 $('add').disabled=true;openDB().then(async d=>{db=d;await refresh();$('add').disabled=false;if(new URLSearchParams(location.search).get('pending')==='1'){purchaseLinks.open=true;requestAnimationFrame(()=>purchaseLinks.scrollIntoView({block:'start'}));history.replaceState(null,'',location.pathname);}else if(new URLSearchParams(location.search).has('storeId')){edit(null);history.replaceState(null,'',location.pathname);}window.startSedoriSaleImport(refresh, () => Boolean(db) && !busy && $('editor').hidden);}).catch(()=>notice('商品データを開けません。ブラウザの保存設定を確認してください。'));
 
