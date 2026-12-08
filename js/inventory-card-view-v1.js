@@ -60,7 +60,19 @@ for(const [label,value,tone] of [
   metric.append(el('small',label),amount);metrics.append(metric);
 }
 d.append(metrics);if(!compact){d.append(el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`));const m=margin(p);if(m!==null)d.append(el('p','見込み利益率 '+m.toFixed(1)+'%'));const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport&&p.sale)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');if(p.status!=='出品中')quick.className='invActionListed';quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};const sale=el('button','販売登録');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);const b=el('button','編集');b.dataset.editProduct='';b.onclick=()=>edit(p,row);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm(p.status==='出品中' ? 'この商品を削除しますか？ 連携済みの管理表の商品行は次回の同期で削除されます。' : 'この商品を削除しますか？'))return;busy=true;try{window.sedoriListingRemovals.stage(p);await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};del.className='invActionDelete';
-const more=el('details');more.className='invCardMore';
+const more = el('button','その他');
+more.type = 'button';
+more.className = 'invCardMore';
+more.setAttribute('aria-expanded','false');
+const menu = el('div');
+menu.className = 'invCardMenu';
+menu.id = 'inventory-more-' + encodeURIComponent(p.id);
+menu.hidden = true;
+more.setAttribute('aria-controls', menu.id);
+more.onclick = () => {
+  menu.hidden = !menu.hidden;
+  more.setAttribute('aria-expanded', String(!menu.hidden));
+};
 const exclude = el('button','在庫から外す（販売日不明）');
 exclude.type = 'button';
 exclude.onclick = () => {
@@ -68,7 +80,7 @@ exclude.onclick = () => {
     setInventoryExclusion(p.id, true);
   }
 };
-more.append(el('summary','その他'),exclude,del);
+menu.append(exclude,del);
 const actions=el('div');actions.className='invCardActions';
 if (inventoryReview.isExcluded(p)) {
   const restore = el('button','除外を解除');
@@ -79,9 +91,9 @@ if (inventoryReview.isExcluded(p)) {
   const confirmStock = el('button','在庫ありと確認');
   confirmStock.className = 'invActionListed';
   confirmStock.onclick = () => confirmInventoryProduct(p.id);
-  actions.append(confirmStock,sale,b,more);
+  actions.append(confirmStock,sale,b,more,menu);
 } else {
-  actions.append(quick,sale,b,more);
+  actions.append(quick,sale,b,more,menu);
 }
 row.append(d,actions);$('items').append(row);}}
 try{const saved=localStorage.getItem('sedori_inventory_layout_v1');if(['compact','detail'].includes(saved))$('layout').value=saved;}catch{}
