@@ -23,9 +23,29 @@ const margin=p=>profit(p)!==null&&p.price>0?profit(p)/p.price*100:null;
 function optionsFor(id,key){const f=$(id),old=f.value;f.replaceChildren();const all=el('option','すべて');all.value='';f.append(all);for(const v of [...new Set(products.map(p=>p[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'))){const o=el('option',v);o.value=v;f.append(o);}f.value=Array.from(f.options).some(o=>o.value===old)?old:'';}
 const productList = window.createProductList($('items'), $('moreProducts'), render);
 function resetProductList() { productList.reset(); render(); }
-function render(){renderPurchaseLinks();const active=products.filter(p=>p.status!=='販売済'), sum=k=>active.reduce((a,p)=>a+(p[k]??0),0), known=active.filter(p=>profit(p)!==null);$('stats').replaceChildren();for(const [k,v] of [['在庫商品数',active.length+'点'],['在庫仕入総額',yen(sum('cost'))],['販売予定総額',yen(sum('price'))],['見込み利益（計算済）',yen(known.reduce((a,p)=>a+profit(p),0))+' / '+known.length+'点'],['未出品 / 出品中',active.filter(p=>p.status==='未出品').length+' / '+active.filter(p=>p.status==='出品中').length+'点'],['長期在庫（30日以上）',active.filter(p=>age(p)>=30).length+'点']]){const d=el('div');d.append(el('small',k),el('h3',v));$('stats').append(d);}
-optionsFor('categoryFilter','category');optionsFor('platformFilter','platform');const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, cat=$('categoryFilter').value, platform=$('platformFilter').value, method=$('methodFilter').value, minAge=Number($('ageFilter').value), compact=$('layout').value==='compact';const matchesStatus = p => filter === 'in-stock' ? p.status !== '販売済' : !filter || p.status === filter;
-const list=products.filter(p=>matchesStatus(p)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;const visible = productList.rows(list);$('items').replaceChildren();if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of visible){const row=el('article');row.className='invitem'+(compact?' compact':'');row.dataset.productId=p.id;if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags);
+const inventoryReview = window.sedoriInventoryReview;
+$('reviewMonth').value = inventoryReview.cutoff();
+$('applyReviewMonth').onclick = () => {
+  try {
+    inventoryReview.setCutoff($('reviewMonth').value);
+    $('filter').value = 'in-stock';
+    resetProductList();
+  } catch (error) {
+    notice(error.message || '設定を保存できませんでした。');
+  }
+};
+
+function render(){renderPurchaseLinks();
+const reviewMonth = inventoryReview.cutoff();
+const reviewIds = new Set(products.filter(product => inventoryReview.needsReview(product, reviewMonth)).map(product => product.id));
+$('reviewStatus').textContent = reviewMonth ? `要確認 ${reviewIds.size}件` : '対象月は未設定です。';
+const active=products.filter(p=>p.status!=='販売済'&&!reviewIds.has(p.id)), sum=k=>active.reduce((a,p)=>a+(p[k]??0),0), known=active.filter(p=>profit(p)!==null);$('stats').replaceChildren();for(const [k,v] of [['在庫商品数',active.length+'点'],['在庫仕入総額',yen(sum('cost'))],['販売予定総額',yen(sum('price'))],['見込み利益（計算済）',yen(known.reduce((a,p)=>a+profit(p),0))+' / '+known.length+'点'],['未出品 / 出品中',active.filter(p=>p.status==='未出品').length+' / '+active.filter(p=>p.status==='出品中').length+'点'],['長期在庫（30日以上）',active.filter(p=>age(p)>=30).length+'点']]){const d=el('div');d.append(el('small',k),el('h3',v));$('stats').append(d);}
+optionsFor('categoryFilter','category');optionsFor('platformFilter','platform');const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, cat=$('categoryFilter').value, platform=$('platformFilter').value, method=$('methodFilter').value, minAge=Number($('ageFilter').value), compact=$('layout').value==='compact';const matchesStatus = p => {
+  if (reviewIds.has(p.id)) return filter === 'needs-review' || !filter;
+  if (filter === 'in-stock') return p.status !== '販売済';
+  return !filter || p.status === filter;
+};
+const list=products.filter(p=>matchesStatus(p)&&(!cat||p.category===cat)&&(!platform||p.platform===platform)&&(!method||p.method===method)&&(!minAge||(p.status!=='販売済'&&age(p)>=minAge))&&[p.name,p.maker,p.model,p.category,p.storeName,p.source].join(' ').toLowerCase().includes(q));const sort=$('sort').value;list.sort((a,b)=>{if(sort==='old')return (age(b)??-1)-(age(a)??-1);if(sort==='profit'||sort==='margin'){const fn=sort==='profit'?profit:margin;const x=fn(a),y=fn(b);return x===null?(y===null?0:1):y===null?-1:y-x;}return String(b.date||'').localeCompare(String(a.date||''));});$('count').textContent=`${list.length} / ${products.length}点 表示`;const visible = productList.rows(list);$('items').replaceChildren();if(!list.length)$('items').append(el('p','該当する商品はありません。'));for(const p of visible){const row=el('article');row.className='invitem'+(compact?' compact':'');row.dataset.productId=p.id;if(p.photo||p.photo2){const pics=el('div');pics.style.cssText='flex:0 0 auto;display:flex;flex-direction:column;gap:4px';for(const src of [p.photo,p.photo2].filter(Boolean)){const img=el('img');img.src=src;img.alt='商品写真';img.loading='lazy';pics.append(img);}row.append(pics);}const d=el('div');d.append(el('strong',p.name));const tags=el('div'),status=el('span',p.status);status.className='invtag'+(p.status==='出品中'?' listed':'');tags.append(status);if(reviewIds.has(p.id)){status.textContent='要確認';}const days=age(p);if(p.status!=='販売済'&&days!==null){const t=el('span',`在庫 ${days}日`);t.className='invtag'+(days>=90?' veryold':days>=30?' old':'');tags.append(t);}d.append(tags);
 const metrics=el('div');metrics.className='invCardMetrics';
 const expectedProfit=profit(p);
 for(const [label,value,tone] of [
@@ -42,7 +62,15 @@ d.append(metrics);if(!compact){d.append(el('p',`${p.date ? p.date.replaceAll("-"
 const more=el('details');more.className='invCardMore';
 more.append(el('summary','その他'),del);
 const actions=el('div');actions.className='invCardActions';
-actions.append(quick,sale,b,more);row.append(d,actions);$('items').append(row);}}
+if (reviewIds.has(p.id)) {
+  const confirmStock = el('button','在庫ありと確認');
+  confirmStock.className = 'invActionListed';
+  confirmStock.onclick = () => confirmInventoryProduct(p.id);
+  actions.append(confirmStock,sale,b,more);
+} else {
+  actions.append(quick,sale,b,more);
+}
+row.append(d,actions);$('items').append(row);}}
 try{const saved=localStorage.getItem('sedori_inventory_layout_v1');if(['compact','detail'].includes(saved))$('layout').value=saved;}catch{}
 for(const id of ['sort','categoryFilter','platformFilter','methodFilter','ageFilter'])$(id).onchange=resetProductList;
 $('layout').onchange=()=>{try{localStorage.setItem('sedori_inventory_layout_v1',$('layout').value);}catch{}resetProductList();};
@@ -109,6 +137,30 @@ function purchaseDateEditor(product) {
 
 function notice(t){$('notice').textContent=t;}
 async function refresh(){products=await transaction('readonly',s=>s.getAll());render();}
+async function confirmInventoryProduct(id) {
+  if (busy || !db) return;
+  busy = true;
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('products','readwrite');
+      const store = tx.objectStore('products');
+      const read = store.get(id);
+      read.onsuccess = () => {
+        if (read.result && inventoryReview.needsReview(read.result, inventoryReview.cutoff())) {
+          store.put({...read.result, inventoryConfirmed:true});
+        }
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    await refresh();
+    notice('確認した商品を在庫一覧に表示しました。');
+  } catch {
+    notice('在庫の確認結果を保存できませんでした。');
+  } finally {
+    busy = false;
+  }
+}
 function preview(){ $('photoCount').textContent=`${Number(!!photo)+Number(!!photo2)} / 2枚`;$('photoSlot1').hidden=!photo;$('photoSlot2').hidden=!photo2;$('photo').disabled=photoPending||!!(photo&&photo2); $('preview').hidden=!photo;if(photo)$('preview').src=photo;else $('preview').removeAttribute('src');$('preview2').hidden=!photo2;if(photo2)$('preview2').src=photo2;else $('preview2').removeAttribute('src');}
 function closeInventoryEditor() {
   const position=editorReturn;
