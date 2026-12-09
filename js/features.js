@@ -2700,7 +2700,7 @@ function ensureQtyCategoryModal() {
       </div>
 
       <div class="qtySelectedBox">
-        利益: <span id="qtyProfitValue">0</span>円
+        <span id="qtyProfitLabel">利益:</span> <span id="qtyProfitValue">0</span>円
       </div>
 
       <div class="categoryPickerActions">
@@ -2759,7 +2759,7 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   productRegistration.open=false;
   productRegistration.hidden=!allowEstimate;
   while (productRegistration.children.length>1) productRegistration.lastElementChild.remove();
-  qtyProductEntry=allowEstimate?window.createPurchaseEntry(productRegistration):null;
+  qtyProductEntry=allowEstimate?window.createPurchaseEntry(productRegistration, updateQtyProfitTotal):null;
   productRegistration.ontoggle=()=>qtyProductEntry?.render(qtyCategoryCurrentQty,qtyCategorySelected);
   estimatePanel.hidden = !allowEstimate;
   estimatePanel.open = false;
@@ -2875,12 +2875,17 @@ function applyManualProfit() {
   updateProfitView();
 }
 
+function updateQtyProfitTotal() {
+  const total = qtyProductEntry?.totalProfit(qtyCategoryCurrentQty);
+  const valueEl = document.getElementById("qtyProfitValue");
+  const labelEl = document.getElementById("qtyProfitLabel");
+  if (labelEl) labelEl.textContent = total == null ? "利益:" : "商品別の見込み利益合計:";
+  if (valueEl) valueEl.textContent = (total ?? qtyCategoryProfit).toLocaleString("ja-JP");
+}
+
 function updateProfitView() {
   updateQtyEstimateGuard();
-  const valueEl = document.getElementById("qtyProfitValue");
-  if (valueEl) {
-    valueEl.textContent = String(qtyCategoryProfit.toLocaleString());
-  }
+  updateQtyProfitTotal();
 
   document.querySelectorAll(".profitQuickBtn").forEach(btn => {
     btn.classList.remove("active");
@@ -3063,10 +3068,8 @@ function confirmQtyCategoryModal() {
       if (estimate && (items.some(item=>item.data) || qtyPhotos.length)) {
         alert('商品別の入力を使う場合は、従来の計算欄を閉じてください。'); return;
       }
-      if (items.length && items.every(item=>item.data?.profit!=null)) {
-        const sum=items.reduce((amount,item)=>amount+item.data.profit,0);
-        if (sum>=0 && Number.isSafeInteger(sum)) profit=sum;
-      }
+      const total = qtyProductEntry.totalProfit(qtyCategoryCurrentQty);
+      if (total !== null && total >= 0) profit = total;
     }
   }
   closeQtyCategoryModal({

@@ -1,6 +1,6 @@
 'use strict';
 
-window.createPurchaseEntry = function createPurchaseEntry(root) {
+window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange = () => {}) {
   const entries = [];
   let pending = 0;
   const progress = document.createElement('small');
@@ -84,6 +84,7 @@ window.createPurchaseEntry = function createPurchaseEntry(root) {
       title.textContent=name?'商品 '+(index+1)+'：'+name:(index+1)+'点目を登録';
       const data=read(entry);
       output.textContent=data.profit===null?'仕入値と販売予定価格を入力すると計算します。':'見込み利益：'+data.profit.toLocaleString('ja-JP')+'円';
+      onProfitChange();
     }
     inputs.price.addEventListener('input',()=>{
       if (!entry.manualFee) inputs.fee.value=inputs.price.value===''?'':Math.floor(Number(inputs.price.value)/10);
@@ -131,6 +132,7 @@ window.createPurchaseEntry = function createPurchaseEntry(root) {
       });
     }
     progress.textContent=qty+'点の商品詳細を入力できます';
+    onProfitChange();
     return categories;
   }
 
@@ -155,7 +157,16 @@ window.createPurchaseEntry = function createPurchaseEntry(root) {
     });
   }
 
-  return {render,collect};
+  function totalProfit(qty) {
+    let total = null;
+    for (const entry of entries.slice(0, qty)) {
+      const profit = read(entry).profit;
+      if (Number.isSafeInteger(profit)) total = (total ?? 0) + profit;
+    }
+    return Number.isSafeInteger(total) ? total : null;
+  }
+
+  return {render,collect,totalProfit};
 };
 
 window.savePurchaseInventory = async function savePurchaseInventory(items, store, date, visitId) {
