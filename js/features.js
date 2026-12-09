@@ -2661,6 +2661,12 @@ function ensureQtyCategoryModal() {
       </div>
 
       <div class="qtyCategorySectionTitle">利益入力</div>
+      <details id="qtyShippingSettings" style="margin:10px 0">
+        <summary>予定送料の初期値を設定</summary>
+        <label>初期値（円）<input class="qtyManualInput" id="qtyDefaultShipping" type="number" min="0" max="999999999" step="1" inputmode="numeric" required></label>
+        <button type="button" class="qtyManualBtn" onclick="saveQtyDefaultShipping()">送料の初期値を保存</button>
+        <small id="qtyShippingNotice" role="status"></small>
+      </details>
       <details id="qtyProductRegistration" style="margin:10px 0">
         <summary>商品登録・利益計算（任意）</summary>
       </details>
@@ -2742,6 +2748,38 @@ function updateQtyEstimateGuard() {
   return valid;
 }
 
+const qtyDefaultShippingKey = 'sedori_store_purchase_shipping_v1';
+
+function getQtyDefaultShipping() {
+  try {
+    const amount = Number(localStorage.getItem(qtyDefaultShippingKey));
+    return Number.isSafeInteger(amount) && amount >= 0 && amount <= 999999999 ? amount : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveQtyDefaultShipping() {
+  const input = document.getElementById("qtyDefaultShipping");
+  const notice = document.getElementById("qtyShippingNotice");
+  const amount = Number(input.value);
+  if (!input.reportValidity() || !Number.isSafeInteger(amount)) return;
+  try {
+    localStorage.setItem(qtyDefaultShippingKey, String(amount));
+  } catch {
+    notice.textContent = "送料の初期値を保存できませんでした。";
+    return;
+  }
+  qtyProductEntry?.setDefaultShipping(amount);
+  const estimate = document.getElementById("qtyEstimateShipping");
+  const previous = estimate.value;
+  const replace = previous === estimate.defaultValue;
+  estimate.defaultValue = String(amount);
+  estimate.value = replace ? estimate.defaultValue : previous;
+  updateQtyEstimateGuard();
+  notice.textContent = "予定送料の初期値を " + amount.toLocaleString("ja-JP") + "円に設定しました。";
+}
+
 let qtyProductEntry = null;
 
 function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimate = false }) {
@@ -2759,11 +2797,19 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   productRegistration.open=false;
   productRegistration.hidden=!allowEstimate;
   while (productRegistration.children.length>1) productRegistration.lastElementChild.remove();
-  qtyProductEntry=allowEstimate?window.createPurchaseEntry(productRegistration, updateQtyProfitTotal):null;
+  const defaultShipping = getQtyDefaultShipping();
+  const shippingSettings = document.getElementById("qtyShippingSettings");
+  shippingSettings.hidden = !allowEstimate;
+  shippingSettings.open = false;
+  document.getElementById("qtyDefaultShipping").value = String(defaultShipping);
+  document.getElementById("qtyShippingNotice").textContent = "";
+  qtyProductEntry=allowEstimate?window.createPurchaseEntry(productRegistration, updateQtyProfitTotal, defaultShipping):null;
   productRegistration.ontoggle=()=>qtyProductEntry?.render(qtyCategoryCurrentQty,qtyCategorySelected);
   estimatePanel.hidden = !allowEstimate;
   estimatePanel.open = false;
-  for (const id of ["qtyEstimateCost", "qtyEstimatePrice", "qtyEstimateShipping"]) document.getElementById(id).value = "";
+  for (const id of ["qtyEstimateCost", "qtyEstimatePrice"]) document.getElementById(id).value = "";
+  const estimateShipping = document.getElementById("qtyEstimateShipping");
+  estimateShipping.defaultValue = estimateShipping.value = String(defaultShipping);
   document.getElementById("qtyEstimateRate").value = "10";
   qtyCategoryCurrentQty = 1;
   qtyCategorySelected = {};
@@ -3259,7 +3305,7 @@ function openBatchDraft(){
   modal.innerHTML=`<div class="qtyCategoryCard"><div class="qtyCategoryTitle">まとめ仕入れ</div><p>商品別に入力し、まとめて仕入れ記録に保存します。</p><div data-rows></div><button type="button" class="primaryBtn" data-add>＋ 商品を追加</button><div data-total style="padding:12px 0;white-space:pre-line"></div><button type="button" class="primaryBtn" data-save style="width:100%">まとめて登録</button><button type="button" class="ghostBtn" data-close>閉じる（入力を破棄）</button></div>`;
   document.body.append(modal);const wrap=modal.querySelector('[data-rows]'),out=modal.querySelector('[data-total]');let pending=0, submitted=false;
   function update(){const rows=[...wrap.children].map(el=>Object.fromEntries(['cost','price','rate','shipping'].map(k=>{const f=el.querySelector('[data-field='+k+']');return [k,f.value.trim()!==''&&f.checkValidity()?Number(f.value):NaN];})));const t=batchDraftTotals(rows);[...wrap.children].forEach((el,i)=>{const r=batchDraftTotals([rows[i]]);el.querySelector('[data-profit]').textContent=r?'見込み利益：'+r.profit.toLocaleString()+'円':'金額を入力してください';el.querySelector('[data-number]').textContent='商品 '+(i+1)+' ｜ '+(el.querySelector('[data-category]').value||'カテゴリ未入力')+(r?' ｜ 利益 '+r.profit.toLocaleString()+'円':'');el.querySelector('[data-profit]').style.color=r&&r.profit>=0?'#167347':'';});out.style.cssText='padding:12px;background:#f4f6fa;border-radius:12px;white-space:pre-line';out.textContent=t?`商品数：${rows.length}点\n仕入れ合計：${t.cost.toLocaleString()}円\n販売予定総額：${t.price.toLocaleString()}円\n予定手数料：${t.fee.toLocaleString()}円\n予定送料：${t.shipping.toLocaleString()}円\n見込み利益合計：${t.profit.toLocaleString()}円\n利益率：${t.price?(100*t.profit/t.price).toFixed(1)+'%':'—'}`:'全商品の金額を入力してください';modal.querySelector('[data-add]').disabled=wrap.children.length>=20;}
-  function add(){if(wrap.children.length>=20)return;const el=document.createElement('details');el.open=true;el.style.cssText='border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:10px 0;min-width:0';el.innerHTML=`<summary data-number style="font-weight:bold;cursor:pointer"></summary><button type="button" data-remove>商品を削除</button><label style="display:block">カテゴリ<input class="qtyManualInput" data-category list="batchDraftCategories" placeholder="カテゴリを入力"></label><div data-cats style="display:flex;flex-wrap:wrap;gap:4px"></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${[['cost','仕入れ金額（円）',''],['price','販売予定価格（円）',''],['rate','手数料率（%）','10'],['shipping','送料・梱包費（円）','0']].map(([k,l,v])=>`<label style="display:block;margin:8px 0">${l}<input class="qtyManualInput" style="width:100%;box-sizing:border-box" data-field="${k}" type="number" min="0" ${k==='rate'?'max="100" step="0.1"':'step="1"'} value="${v}" inputmode="decimal"></label>`).join('')}</div><strong data-profit></strong><p>商品写真（任意） <span data-count>0 / 2枚</span></p><input type="file" accept="image/*" multiple style="max-width:100%" data-photo><div data-preview style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>`;wrap.append(el);let photos=[],busy=false;el.batchPhotos=photos;for(const cat of getCategoryHistory()){const b=document.createElement('button');b.type='button';b.textContent=cat;b.onclick=()=>{el.querySelector('[data-category]').value=cat;update();};el.querySelector('[data-cats]').append(b);}const input=el.querySelector('[data-photo]');function preview(){input.disabled=busy||photos.length>=2;el.querySelector('[data-count]').textContent=photos.length+' / 2枚';const dest=el.querySelector('[data-preview]');dest.replaceChildren();photos.forEach((src,i)=>{const d=document.createElement('div'),im=document.createElement('img'),b=document.createElement('button');im.src=src;im.style.cssText='width:100%;height:100px;object-fit:contain';b.type='button';b.textContent='削除';b.disabled=busy;b.onclick=()=>{photos.splice(i,1);preview();};d.append(im,b);dest.append(d);});}input.onchange=async()=>{const files=[...input.files];input.value='';if(busy||!files.length)return;if(files.length>2-photos.length){alert('最大2枚です');return;}busy=true;pending++;preview();try{const images=[];for(const f of files){const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();const scale=Math.min(1,1000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);images.push(c.toDataURL('image/jpeg',.8));}finally{URL.revokeObjectURL(url);}}photos.push(...images);}catch{alert('写真を読み込めませんでした');}finally{busy=false;pending--;preview();}};el.querySelector('[data-remove]').onclick=()=>{if(busy||wrap.children.length<=2)return;el.remove();update();};el.addEventListener('input',update);update();}
+  function add(){if(wrap.children.length>=20)return;const el=document.createElement('details');el.open=true;el.style.cssText='border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:10px 0;min-width:0';el.innerHTML=`<summary data-number style="font-weight:bold;cursor:pointer"></summary><button type="button" data-remove>商品を削除</button><label style="display:block">カテゴリ<input class="qtyManualInput" data-category list="batchDraftCategories" placeholder="カテゴリを入力"></label><div data-cats style="display:flex;flex-wrap:wrap;gap:4px"></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${[['cost','仕入れ金額（円）',''],['price','販売予定価格（円）',''],['rate','手数料率（%）','10'],['shipping','送料・梱包費（円）',getQtyDefaultShipping()]].map(([k,l,v])=>`<label style="display:block;margin:8px 0">${l}<input class="qtyManualInput" style="width:100%;box-sizing:border-box" data-field="${k}" type="number" min="0" ${k==='rate'?'max="100" step="0.1"':'step="1"'} value="${v}" inputmode="decimal"></label>`).join('')}</div><strong data-profit></strong><p>商品写真（任意） <span data-count>0 / 2枚</span></p><input type="file" accept="image/*" multiple style="max-width:100%" data-photo><div data-preview style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>`;wrap.append(el);let photos=[],busy=false;el.batchPhotos=photos;for(const cat of getCategoryHistory()){const b=document.createElement('button');b.type='button';b.textContent=cat;b.onclick=()=>{el.querySelector('[data-category]').value=cat;update();};el.querySelector('[data-cats]').append(b);}const input=el.querySelector('[data-photo]');function preview(){input.disabled=busy||photos.length>=2;el.querySelector('[data-count]').textContent=photos.length+' / 2枚';const dest=el.querySelector('[data-preview]');dest.replaceChildren();photos.forEach((src,i)=>{const d=document.createElement('div'),im=document.createElement('img'),b=document.createElement('button');im.src=src;im.style.cssText='width:100%;height:100px;object-fit:contain';b.type='button';b.textContent='削除';b.disabled=busy;b.onclick=()=>{photos.splice(i,1);preview();};d.append(im,b);dest.append(d);});}input.onchange=async()=>{const files=[...input.files];input.value='';if(busy||!files.length)return;if(files.length>2-photos.length){alert('最大2枚です');return;}busy=true;pending++;preview();try{const images=[];for(const f of files){const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();const scale=Math.min(1,1000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);images.push(c.toDataURL('image/jpeg',.8));}finally{URL.revokeObjectURL(url);}}photos.push(...images);}catch{alert('写真を読み込めませんでした');}finally{busy=false;pending--;preview();}};el.querySelector('[data-remove]').onclick=()=>{if(busy||wrap.children.length<=2)return;el.remove();update();};el.addEventListener('input',update);update();}
   const list=document.createElement('datalist');list.id='batchDraftCategories';for(const cat of getCategoryHistory()){const opt=document.createElement('option');opt.value=cat;list.append(opt);}modal.append(list);
   modal.querySelector('[data-save]').onclick=()=>{if(pending||submitted)return;const batch=[];const categoryMap=Object.create(null);for(const el of wrap.children){const category=el.querySelector('[data-category]').value.trim();const row=Object.fromEntries(['cost','price','rate','shipping'].map(k=>{const f=el.querySelector('[data-field='+k+']');return [k,f.value.trim()!==''&&f.checkValidity()?Number(f.value):NaN];}));const estimate=batchDraftTotals([row]);if(!category||['__proto__','constructor','prototype'].includes(category)||!estimate||estimate.profit<0){alert('全商品のカテゴリ・金額を確認してください。赤字は現在登録できません。');return;}categoryMap[category]=(categoryMap[category]||0)+1;batch.push({id:crypto.randomUUID(),category,estimate,photos:[...el.batchPhotos]});}const profit=batch.reduce((n,r)=>n+r.estimate.profit,0);if(!Number.isSafeInteger(profit)||!confirm(batch.length+'商品をまとめて登録しますか？'))return;submitted=true;modal.remove();closeQtyCategoryModal({qty:batch.length,categoryMap,profit,batch});};modal.querySelector('[data-add]').onclick=add;modal.querySelector('[data-close]').onclick=()=>{if(pending)return;if(confirm('入力内容を破棄して閉じますか？'))modal.remove();};add();add();
 }

@@ -1,6 +1,6 @@
 'use strict';
 
-window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange = () => {}) {
+window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange = () => {}, defaultShipping = 0) {
   const entries = [];
   let pending = 0;
   const progress = document.createElement('small');
@@ -37,7 +37,7 @@ window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange =
         field.step='1';
         field.inputMode='numeric';
       }
-      if (key==='shipping') field.value='0';
+      if (key==='shipping') field.defaultValue=field.value=String(defaultShipping);
       field.className='qtyManualInput';
       wrapper.append(field);
       panel.append(wrapper);
@@ -100,7 +100,7 @@ window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange =
         if (field.tagName==='SELECT') field.selectedIndex=0;
         else field.value='';
       }
-      inputs.shipping.value='0';
+      inputs.shipping.value=inputs.shipping.defaultValue;
       entry.photos.length=0;
       entry.manualFee=false;
       renderPhotos();
@@ -142,7 +142,7 @@ window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange =
     const hasDetails=entry=>{
       const d=read(entry);
       return Boolean(d.name||d.maker||d.model||d.memo||d.cost!==null||d.price!==null||entry.manualFee||
-        d.shipping||d.platform!=='未定'||d.condition!=='未設定'||d.payment!=='未設定'||
+        entry.inputs.shipping.value!==entry.inputs.shipping.defaultValue||d.platform!=='未定'||d.condition!=='未設定'||d.payment!=='未設定'||
         d.status!=='未出品'||d.listedDate||entry.photos.length);
     };
     if (entries.slice(qty).some(hasDetails)) throw Error('個数を戻し、対象外の商品の詳細をクリアしてください。');
@@ -166,7 +166,19 @@ window.createPurchaseEntry = function createPurchaseEntry(root, onProfitChange =
     return Number.isSafeInteger(total) ? total : null;
   }
 
-  return {render,collect,totalProfit};
+  function setDefaultShipping(amount) {
+    defaultShipping = amount;
+    for (const {inputs} of entries) {
+      const field = inputs.shipping;
+      const previous = field.value;
+      const replace = previous === field.defaultValue;
+      field.defaultValue = String(amount);
+      field.value = replace ? field.defaultValue : previous;
+      if (replace) field.dispatchEvent(new Event('input', {bubbles:true}));
+    }
+  }
+
+  return {render,collect,totalProfit,setDefaultShipping};
 };
 
 window.savePurchaseInventory = async function savePurchaseInventory(items, store, date, visitId) {
