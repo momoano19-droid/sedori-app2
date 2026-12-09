@@ -1,6 +1,18 @@
 'use strict';
 const $=id=>document.getElementById(id), today=()=>new Date(Date.now()+32400000).toISOString().slice(0,10), yen=n=>n==null?'未入力':Number(n).toLocaleString('ja-JP')+'円';
 const el=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e;};
+const saleParams = new URLSearchParams(location.search);
+const embeddedSale = window.parent !== window && saleParams.get('embedded') === 'inventory';
+if (embeddedSale) document.body.classList.add('saleEmbedded');
+
+function embeddedSaleMessage(type, saved = false) {
+  window.parent.postMessage({type,saved}, location.origin);
+}
+function reportSale(message) {
+  const notice = $(embeddedSale ? 'embeddedSaleNotice' : 'notice');
+  notice.hidden = !message;
+  notice.textContent = message;
+}
 const specs=[['date','販売日','date'],['platform','販売先',['メルカリ','ヤフオク','ラクマ','Amazon','その他']],['price','販売価格（円）','number'],['feeMode','手数料計算',['自動','手動']],['fee','手数料（円）','number'],['shipping','送料（円）','number'],['packing','梱包費（円）','number'],['status','取引状況',['発送待ち','発送済み','取引完了']]];
 let db,products=[],editing=null,busy=false,photoPending=false,editorReturn;
 let photoDraft=[];
@@ -88,7 +100,7 @@ $('salePhotos').hidden=editing===null;
 photoDraft=[p?.photo??null,p?.photo2??null];
 $('salePhotoNotice').textContent='';
 $('salePhotoInput').value='';
-showPhotoDraft();$('product').replaceChildren();const candidates=editing!==null?[p]:products.filter(x=>x.status!=='販売済'&&!x.sale);for(const x of candidates){const o=el('option',x.name+' ／ '+yen(x.cost));o.value=x.id;$('product').append(o);}if(!candidates.length){$('notice').textContent='販売登録できる在庫商品がありません。';return;}$('product').disabled=editing!==null;if(p)$('product').value=p.id;fill(products.find(x=>String(x.id)===$('product').value));$('editor').hidden=false;$('editor').scrollIntoView({block:'start'});}
+showPhotoDraft();$('product').replaceChildren();const candidates=editing!==null||embeddedSale?[p]:products.filter(x=>x.status!=='販売済'&&!x.sale);for(const x of candidates){const o=el('option',x.name+' ／ '+yen(x.cost));o.value=x.id;$('product').append(o);}if(!candidates.length){$('notice').textContent='販売登録できる在庫商品がありません。';return;}$('product').disabled=editing!==null||embeddedSale;if(p)$('product').value=p.id;fill(products.find(x=>String(x.id)===$('product').value));$('editor').hidden=false;$('editor').scrollIntoView({block:'start'});}
 $('product').onchange=()=>fill(products.find(x=>String(x.id)===$('product').value));$('form').oninput=calc;$('f_platform').onchange=()=>{$('f_feeMode').value=eligible($('f_platform').value)?'自動':'手動';if(!eligible($('f_platform').value))$('f_fee').value='';calc();};$('f_feeMode').onchange=()=>{if(!eligible($('f_platform').value))$('f_feeMode').value='手動';calc();};
 const productList = window.createProductList($('list'), $('moreProducts'), render);
 function resetProductList() { productList.reset(); render(); }
@@ -329,7 +341,74 @@ const actions=el('div');
 actions.className='saleCardActions';
 actions.append(b,more);r.append(d,metrics,info,actions);$('list').append(r);}}
 async function refresh(){products=await tx('readonly',o=>o.getAll());render();}
-$('month').value=today().slice(0,7);$('month').onchange=resetProductList;$('add').onclick=()=>edit(null);$('cancel').onclick=()=>{if(!busy&&!photoPending)closeSalesEditor();};$('form').onsubmit=async e=>{e.preventDefault();if(busy||photoPending)return;calc();const p=products.find(p=>String(p.id)===$('product').value),s=read();const validation=saleValidation(p,s,editing);if(validation)return alert(validation);busy=true;try{s.previousStatus=p.sale?.previousStatus||p.status;const photoChanges=editing===null ? {} : {photo:photoDraft[0],photo2:photoDraft[1]};
+$('month').value=today().slice(0,7);$('month').onchange=resetProductList;$('add').onclick=()=>edit(null);$('cancel').onclick=()=>{
+  if (busy || photoPending) return;
+  if (embeddedSale) embeddedSaleMessage('sedori-inventory-sale-result');
+  else closeSalesEditor();
+};
+if (embeddedSale) {
+  window.addEventListener('message', event => {
+    if (event.origin === location.origin && event.source === window.parent &&
+        event.data?.type === 'sedori-inventory-sale-close') $('cancel').onclick();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') $('cancel').onclick();
+  });
+}
+$('form').onsubmit=async e=>{e.preventDefault();if(busy||photoPending)return;calc();const p=products.find(p=>String(p.id)===$('product').value),s=read();const validation=saleValidation(p,s,editing);if(validation)return alert(validation);busy=true;try{s.previousStatus=p.sale?.previousStatus||p.status;const photoChanges=editing===null ? {} : {photo:photoDraft[0],photo2:photoDraft[1]};
+if (embeddedSale) {
+  await saveEmbeddedSale(p.id, s);
+  embeddedSaleMessage('sedori-inventory-sale-result', true);
+  return;
+}
 await tx('readwrite',o=>o.put({...p,...photoChanges,status:'販売済',sale:s,updatedAt:new Date().toISOString()}));
-$('month').value=s.date.slice(0,7);await refresh();closeSalesEditor();$('notice').textContent='販売を保存しました。';}catch{$('notice').textContent='保存または再読込に失敗しました。';}finally{busy=false;}};
-$('add').disabled=true;const req=indexedDB.open('sedori_products_v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('products',{keyPath:'id'});req.onerror=()=>$('notice').textContent='商品データを開けません。';req.onsuccess=async()=>{db=req.result;try{await refresh();$('add').disabled=false;const id=new URLSearchParams(location.search).get('id');const p=products.find(p=>String(p.id)===id);if(p){if(p.sale){$('month').value=p.sale.date.slice(0,7);render();}edit(p);}window.startSedoriSaleImport(refresh, () => !busy && $('editor').hidden);}catch{$('notice').textContent='商品データの読み込みに失敗しました。';}};
+$('month').value=s.date.slice(0,7);await refresh();closeSalesEditor();$('notice').textContent='販売を保存しました。';}catch(error){reportSale(embeddedSale && error.message ? error.message : '保存または再読込に失敗しました。');}finally{busy=false;}};
+function saveEmbeddedSale(id, sale) {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('products','readwrite');
+    const store = transaction.objectStore('products');
+    const request = store.get(id);
+    let failure;
+    request.onsuccess = () => {
+      const current = request.result;
+      failure = saleValidation(current,sale,null);
+      if (!failure && current.status === '販売済') failure = 'この商品は販売済みです。';
+      if (failure) {
+        transaction.abort();
+        return;
+      }
+      store.put({...current,status:'販売済',sale:{...sale,previousStatus:current.status},updatedAt:new Date().toISOString()});
+    };
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(Error(failure || '販売を保存できませんでした。'));
+  });
+}
+
+$('add').disabled = true;
+const req = indexedDB.open('sedori_products_v1',1);
+req.onupgradeneeded = () => req.result.createObjectStore('products',{keyPath:'id'});
+req.onerror = () => reportSale('商品データを開けません。');
+req.onsuccess = async () => {
+  db = req.result;
+  try {
+    const id = saleParams.get('id');
+    if (embeddedSale) {
+      const product = id ? await tx('readonly',store=>store.get(id)) : null;
+      products = product ? [product] : [];
+      if (!product || product.sale || product.status === '販売済') reportSale('販売登録できる在庫商品が見つかりません。');
+      else edit(product);
+      embeddedSaleMessage('sedori-inventory-sale-ready');
+      return;
+    }
+    await refresh();
+    $('add').disabled = false;
+    const product = products.find(item=>String(item.id)===id);
+    if (product) {
+      if (product.sale) { $('month').value=product.sale.date.slice(0,7); render(); }
+      edit(product);
+    }
+    window.startSedoriSaleImport(refresh, () => !busy && $('editor').hidden);
+  } catch {
+    reportSale('商品データの読み込みに失敗しました。');
+  }
+};

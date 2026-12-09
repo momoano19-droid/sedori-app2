@@ -59,7 +59,7 @@ for(const [label,value,tone] of [
   if(tone)amount.className=tone;
   metric.append(el('small',label),amount);metrics.append(metric);
 }
-d.append(metrics);if(!compact){d.append(el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`));const m=margin(p);if(m!==null)d.append(el('p','見込み利益率 '+m.toFixed(1)+'%'));const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport&&p.sale)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');if(p.status!=='出品中')quick.className='invActionListed';quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};const sale=el('button','販売登録');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);const b=el('button','編集');b.dataset.editProduct='';b.onclick=()=>edit(p,row);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm(p.status==='出品中' ? 'この商品を削除しますか？ 連携済みの管理表の商品行は次回の同期で削除されます。' : 'この商品を削除しますか？'))return;busy=true;try{window.sedoriListingRemovals.stage(p);await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};del.className='invActionDelete';
+d.append(metrics);if(!compact){d.append(el('p',`${p.date ? p.date.replaceAll("-","/") : "仕入日未入力"} ｜ ${p.category||'未分類'}`));const m=margin(p);if(m!==null)d.append(el('p','見込み利益率 '+m.toFixed(1)+'%'));const source=el('p',`仕入先：${[p.storeName,p.source].filter(Boolean).join(' / ')||'未設定'}`);source.className='invsmall';d.append(source);if(p.visitId)d.append(el('small','訪問記録に紐付け済み'));d.append(el('p',[p.maker,p.model].filter(Boolean).join(' ')||'メーカー・型番未設定'),el('p',`販売予定先：${p.platform||'未定'} ｜ 出品日：${p.listedDate||'未設定'}`),el('p',`予定手数料：${p.fee==null?'未設定':yen(p.fee)} ／ 送料：${p.shipping==null?'未設定':yen(p.shipping)}`),el('p',`支払い：${p.payment||'未設定'} ｜ 状態：${p.condition||'未設定'}`));if(p.memo)d.append(el('p',p.memo));}if(p.status==='販売済'){const sale=el('button','販売詳細');sale.className='invActionSale';sale.onclick=()=>location.href='./sales.html?id='+encodeURIComponent(p.id);d.append(sale);if(p.sellerbookImport&&p.sale)d.append(purchaseDateEditor(p));row.append(d);$('items').append(row);continue;}const quick=el('button',p.status==='出品中'?'未出品に戻す':'出品済にする');if(p.status!=='出品中')quick.className='invActionListed';quick.onclick=async()=>{if(busy)return;busy=true;try{await transaction('readwrite',s=>s.put({...p,status:p.status==='出品中'?'未出品':'出品中',listedDate:p.status==='出品中'?'':p.listedDate||todayJST()}));await refresh();}catch{notice('更新に失敗しました。');}finally{busy=false;}};const sale=el('button','販売登録');sale.className='invActionSale';sale.onclick=()=>openInventorySale(p,sale);const b=el('button','編集');b.dataset.editProduct='';b.onclick=()=>edit(p,row);const del=el('button','削除');del.onclick=async()=>{if(busy||!confirm(p.status==='出品中' ? 'この商品を削除しますか？ 連携済みの管理表の商品行は次回の同期で削除されます。' : 'この商品を削除しますか？'))return;busy=true;try{window.sedoriListingRemovals.stage(p);await transaction('readwrite',s=>s.delete(p.id));await refresh();}catch(e){notice('削除または再読込に失敗しました。');}finally{busy=false;}};del.className='invActionDelete';
 const more = el('button','その他');
 more.type = 'button';
 more.className = 'invCardMore';
@@ -173,6 +173,89 @@ function setInventoryExclusion(id, excluded) {
     return {...product, inventoryExcluded:excluded};
   }, excluded ? '在庫一覧と在庫集計から外しました。' : '在庫からの除外を解除しました。');
 }
+function captureInventoryPosition(id) {
+  const cards = Array.from($('items').children);
+  const index = cards.findIndex(card => card.dataset.productId === id);
+  const card = cards[index];
+  const previous = cards[index - 1];
+  return {
+    id,
+    next: card ? cards[index + 1]?.dataset.productId : null,
+    previous: previous?.dataset.productId,
+    cardTop: card?.getBoundingClientRect().top,
+    previousTop: previous?.getBoundingClientRect().top,
+    scrollY: window.scrollY
+  };
+}
+
+function restoreInventoryPosition(position) {
+  const rows = new Map(Array.from($('items').children).map(row => [row.dataset.productId, row]));
+  const same = rows.get(position.id);
+  const next = rows.get(position.next);
+  const previous = rows.get(position.previous);
+  const anchor = same || next || previous;
+  const offset = same ? position.cardTop : next ? Math.max(0, position.cardTop) : position.previousTop;
+  const top = anchor && Number.isFinite(offset) ? window.scrollY + anchor.getBoundingClientRect().top - offset : position.scrollY;
+  window.scrollTo({top, behavior:'instant'});
+  return anchor;
+}
+
+const inventorySaleDialog = $('inventorySaleDialog');
+const inventorySaleFrame = $('inventorySaleFrame');
+let inventorySaleSession = null;
+
+function openInventorySale(product, trigger) {
+  if (busy || photoPending || inventorySaleDialog.open) return;
+  const position = captureInventoryPosition(product.id);
+  inventorySaleSession = {position, trigger, ready:false, saved:false};
+  const url = new URL('./sales.html', location.href);
+  url.search = new URLSearchParams({id:product.id, embedded:'inventory', v:'inline-sale'});
+  inventorySaleFrame.src = url.href;
+  inventorySaleDialog.showModal();
+}
+
+function requestInventorySaleClose() {
+  if (!inventorySaleSession?.ready) inventorySaleDialog.close();
+  else inventorySaleFrame.contentWindow.postMessage({type:'sedori-inventory-sale-close'}, location.origin);
+}
+
+$('inventorySaleClose').onclick = requestInventorySaleClose;
+inventorySaleDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  requestInventorySaleClose();
+});
+window.addEventListener('message', event => {
+  if (!inventorySaleDialog.open || !inventorySaleSession ||
+      event.origin !== location.origin || event.source !== inventorySaleFrame.contentWindow) return;
+  if (event.data?.type === 'sedori-inventory-sale-ready') inventorySaleSession.ready = true;
+  if (event.data?.type === 'sedori-inventory-sale-result') {
+    inventorySaleSession.saved = event.data.saved === true;
+    inventorySaleDialog.close();
+  }
+});
+inventorySaleDialog.addEventListener('close', async () => {
+  const session = inventorySaleSession;
+  inventorySaleSession = null;
+  inventorySaleFrame.src = 'about:blank';
+  if (!session) return;
+  if (!session.saved) {
+    session.trigger.focus({preventScroll:true});
+    window.scrollTo({top:session.position.scrollY,behavior:'instant'});
+    return;
+  }
+  busy = true;
+  try {
+    notice('販売を登録しました。');
+    await refresh();
+    const anchor = restoreInventoryPosition(session.position);
+    anchor?.querySelector('[data-edit-product]')?.focus({preventScroll:true});
+  } catch {
+    notice('販売は登録済みです。一覧を再読み込みしてください。');
+  } finally {
+    busy = false;
+  }
+});
+
 async function updateInventoryProduct(id, change, message) {
   if (busy || !db) return;
   busy = true;
@@ -189,28 +272,10 @@ async function updateInventoryProduct(id, change, message) {
       tx.oncomplete = () => resolve(Boolean(next));
       tx.onabort = () => reject(tx.error);
     });
-    const cards = Array.from($('items').children);
-    const index = cards.findIndex(card => card.dataset.productId === id);
-    const card = cards[index];
-    const next = cards[index + 1];
-    const previous = cards[index - 1];
-    const scrollY = window.scrollY;
-    const cardTop = card?.getBoundingClientRect().top;
-    const previousTop = previous?.getBoundingClientRect().top;
-
+    const position = captureInventoryPosition(id);
     notice(updated ? message : '商品の状態が変わりました。一覧を確認してください。');
     await refresh();
-    if (card) {
-      // Keep the loaded page count and replace the removed card with its neighbor.
-      const rendered = new Map(Array.from($('items').children).map(row => [row.dataset.productId, row]));
-      const sameCard = rendered.get(id);
-      const nextCard = next && rendered.get(next.dataset.productId);
-      const previousCard = previous && rendered.get(previous.dataset.productId);
-      const anchor = sameCard || nextCard || previousCard;
-      const anchorTop = sameCard ? cardTop : nextCard ? Math.max(0, cardTop) : previousTop;
-      const top = anchor ? window.scrollY + anchor.getBoundingClientRect().top - anchorTop : scrollY;
-      window.scrollTo({top, behavior:'instant'});
-    }
+    restoreInventoryPosition(position);
   } catch {
     notice('在庫の表示設定を保存できませんでした。');
   } finally {
@@ -309,5 +374,5 @@ cancelDraft.onclick = () => {
 };
 $('cancel').after(cancelDraft);
 function renderPurchaseLinks(){const rows=pendingPurchaseLinks();purchaseSummary.textContent=`店舗仕入れから商品登録（${rows.length}件）`;purchaseBody.replaceChildren(el('p','単品・まとめ仕入れの商品を1点ずつ引き継ぎます。店舗実績は再加算しません。旧形式の複数点記録は対象外です。'));for(const l of rows){const e=l.purchaseEstimate,store=storeList.find(s=>String(s.id)===String(l.storeId));const b=el('button');b.type='button';b.style.cssText='display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0;white-space:normal;overflow-wrap:anywhere;text-align:left;height:auto';const top=el('span',`${l.date} ｜ ${Object.keys(e.categoryMap||{})[0]||'未分類'}・1点`);top.style.cssText='display:block;font-size:.85em;font-weight:normal';const name=el('span',store?.name||'過去の店舗');name.style.display='block';const bottom=el('span',`${yen(e.cost)}${e.photoCount?` ｜ 写真${e.photoCount}枚`:""} → 商品登録`);bottom.style.display='block';b.append(top,name,bottom);b.onclick=async()=>{if(busy||photoPending)return;let images=[]; {busy=true;try{images=await readPurchasePhotos(e.purchaseId);if(e.photoCount && images.length!==Number(e.photoCount))throw Error('missing');}catch{alert('仕入れ写真を読み込めませんでした。');return;}finally{busy=false;}}edit(null);photo=images[0]||null;photo2=images[1]||null;preview();linkedDraft={id:'purchase:'+e.purchaseId,purchaseId:e.purchaseId};cancelDraft.hidden=false;$('f_date').value=l.date;$('f_method').value='店舗';if(store)$('f_storeId').value=String(store.id);else {$('f_storeId').value='';$('f_source').value='過去の店舗 '+String(l.storeId);}$('f_category').value=Object.keys(e.categoryMap||{})[0]||'';$('f_name').value=e.name||'';$('f_cost').value=e.cost??'';$('f_price').value=e.price??'';$('f_feeMode').value=e.fee==null?'自動':'手動';$('f_fee').value=e.fee??'';$('f_shipping').value=e.shipping??0;if(e.productDraft){for(const key of ['maker','model','platform','condition','payment','status','listedDate','memo','feeMode'])if(e.productDraft[key]!=null)$('f_'+key).value=e.productDraft[key];}visitOptions(e.visitId||'',false);syncFee();};const remove = el('button', '仕入れ記録を取り消す');remove.type = 'button';remove.className = 'invActionDelete';remove.onclick = () => cancelPendingPurchase(e.purchaseId);purchaseBody.append(b, remove);readPurchasePhotos(e.purchaseId).then(images=>{if(images.length)bottom.textContent=`${yen(e.cost)} ｜ 写真${images.length}枚 → 商品登録`;else if(e.photoCount)bottom.textContent=`${yen(e.cost)} ｜ 写真読み込み不可 → 商品登録`;}).catch(()=>{bottom.textContent=`${yen(e.cost)} ｜ 写真確認不可 → 商品登録`;});}}
-$('add').disabled=true;openDB().then(async d=>{db=d;await refresh();$('add').disabled=false;if(new URLSearchParams(location.search).get('pending')==='1'){purchaseLinks.open=true;requestAnimationFrame(()=>purchaseLinks.scrollIntoView({block:'start'}));history.replaceState(null,'',location.pathname);}else if(new URLSearchParams(location.search).has('storeId')){edit(null);history.replaceState(null,'',location.pathname);}window.startSedoriSaleImport(refresh, () => Boolean(db) && !busy && $('editor').hidden);}).catch(()=>notice('商品データを開けません。ブラウザの保存設定を確認してください。'));
+$('add').disabled=true;openDB().then(async d=>{db=d;await refresh();$('add').disabled=false;if(new URLSearchParams(location.search).get('pending')==='1'){purchaseLinks.open=true;requestAnimationFrame(()=>purchaseLinks.scrollIntoView({block:'start'}));history.replaceState(null,'',location.pathname);}else if(new URLSearchParams(location.search).has('storeId')){edit(null);history.replaceState(null,'',location.pathname);}window.startSedoriSaleImport(refresh, () => Boolean(db) && !busy && !inventorySaleDialog.open && $('editor').hidden);}).catch(()=>notice('商品データを開けません。ブラウザの保存設定を確認してください。'));
 
