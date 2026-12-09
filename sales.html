@@ -91,6 +91,20 @@
   .saleCardCompact .saleCardMetrics small{font-size:10px}
 }
 
+.saleCardCompact .saleCardCosts{gap:3px 10px}
+.saleCardCosts>span{display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap}
+.saleCardCosts small{font-size:11px}
+.saleCardCosts strong{font-size:clamp(12px,3.45vw,14px);color:#213a5c;font-variant-numeric:tabular-nums}
+.saleCardDetail{min-width:0;padding:10px;background:#f6f8fc;border-radius:10px}
+.saleCardDetail h3{margin:0 0 5px;color:#203957;font-size:13px}
+.saleCardDetail h3:not(:first-child){margin-top:10px}
+.saleDetailFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin:0}
+.saleDetailFields dt{font-size:11px;color:#4c5d73}
+.saleDetailFields dd{margin:1px 0 0;font-weight:600;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sales #list .saleCardDetail p{margin:7px 0 0;color:#4c5d73;font-size:11px}
+.saleDetailExtra{margin-top:10px}
+.saleDetailExtra>summary{font-size:12px;font-weight:700}
+.saleDetailExtra>dl{margin-top:6px}
 #salePhotoViewer{box-sizing:border-box;width:min(94vw,640px);max-height:94dvh;padding:12px;border:0;border-radius:14px;color:#162b4a}
 #salePhotoViewer::backdrop{background:#0c192bd9}
 #saleViewerImage{display:block;width:100%;max-height:68dvh;object-fit:contain;touch-action:pan-y pinch-zoom}
@@ -156,4 +170,4 @@
     <span id="saleViewerCount" aria-live="polite"></span>
     <button id="saleViewerNext" type="button">次の写真</button>
   </div>
-</dialog><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=sale-card-compact"></script></body></html>
+</dialog><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=sale-card-details"></script></body></html>
