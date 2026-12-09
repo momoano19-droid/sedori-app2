@@ -144,7 +144,8 @@ window.addEventListener('storage',event=>{
 
 const saleLayoutKey='sedori_sales_layout_v1';
 try {
-  if (localStorage.getItem(saleLayoutKey)==='compact') $('salesLayout').value='compact';
+  const savedLayout = localStorage.getItem(saleLayoutKey);
+  if (savedLayout === 'compact' || savedLayout === 'detail') $('salesLayout').value = savedLayout;
 } catch {}
 $('salesLayout').onchange=()=>{
   try {localStorage.setItem(saleLayoutKey,$('salesLayout').value);} catch {}
@@ -222,6 +223,7 @@ for(const [k,v] of [['売上',yen(sum((p,s)=>s.price))],['販売数',list.length
 }
 renderMonthlyExpenses(month,list.map(p=>p.sale),purchase.amount);
 const visible = productList.rows(list);$('list').replaceChildren();if(!list.length)$('list').append(el('p','販売記録はありません。'));for(const p of visible){const s=p.sale,v=profit(p,s),r=el('article'),d=el('div');r.dataset.productId=p.id;
+if (compact) r.classList.add('saleCardCompact');
 d.className='saleCardHeader';
 const picture = saleThumbnail(p);
 if (picture) d.append(picture);
@@ -231,7 +233,10 @@ const meta = el('div');
 meta.className = 'saleCardMeta';
 const status = el('span',s.status || '販売済');
 status.className = 'saleCardStatus';
-meta.append(el('span','販売日 '+s.date.replaceAll('-','/')));
+const date = el('time',compact ? '販売日 '+s.date.slice(5).replace('-', '/') : '販売日 '+s.date.replaceAll('-', '/'));
+date.dateTime = s.date;
+date.title = s.date.replaceAll('-', '/');
+meta.append(date);
 if (s.platform) {
   const platform = el('span',s.platform);
   platform.className = 'saleCardPlatform';
