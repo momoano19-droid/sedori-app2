@@ -170,7 +170,7 @@
         (link.location?.dimensionRange?.sheetId===tab.sheetId && link.location.dimensionRange.startIndex===row.row-1))) {
       throw Error('この商品または行にはすでに紐付けがあります。');
     }
-    if (core.normalize(product.name)!==core.normalize(row.label)) throw Error('商品名が一致しません。シートとアプリの商品名を確認してください。');
+    if (core.titleKey(product.name)!==core.titleKey(row.label)) throw Error('商品名が一致しません。シートとアプリの商品名を確認してください。');
     if (!confirm(tab.title+'の'+row.row+'行目に「'+product.name+'」を紐付けますか？')) return;
     await api.linkMany([{sheetId:tab.sheetId,row:row.row,id:product.id}]);
     report('pair','紐付けました。');
@@ -191,7 +191,7 @@
         added+=group.entries.length;
         for(const entry of group.entries){
           const product=products.find(item=>item.id===entry.productId);
-          listedRows.push({id:product.id,name:core.normalize(product.name),listedDate:product.listedDate,
+          listedRows.push({id:product.id,name:core.normalize(core.sheetProductTitle(product.name)),listedDate:product.listedDate,
             metadataId:core.listingMetadataId(product.id),sheetId:group.tab.sheetId});
         }
       } catch (error) {
@@ -257,9 +257,9 @@
       }
       const row=core.sheetRecord(sheetRow,layout), formula=core.sheetRecord(sheetFormula,layout);
       if(product.status==='出品中' && !product.sale && layout.idColumn!==null &&
-          row[core.productIdSlot]===product.id && core.normalize(row[4])===core.normalize(product.name) &&
+          row[core.productIdSlot]===product.id && core.titleKey(row[4])===core.titleKey(product.name) &&
           window.sedoriListingRemovals.unsold(row) && range.endIndex===range.startIndex+1) {
-        listedRows.push({id:product.id,name:core.normalize(product.name),listedDate:product.listedDate,
+        listedRows.push({id:product.id,name:core.normalize(row[4]),listedDate:product.listedDate,
           metadataId:id,sheetId:range.sheetId});
       }
       const before=history.get(id);
@@ -278,7 +278,7 @@
       const matchedRow=identity?.effectiveRow || row;
       const result=core.plan(product,matchedRow,formula,before);
       if (result.held.length) issues.push(product.name+'／'+result.held.join(' '));
-      if (core.normalize(product.name)!==core.normalize(matchedRow[4]) && before?.sheetName!==matchedRow[4]) continue;
+      if (core.titleKey(product.name)!==core.titleKey(matchedRow[4]) && before?.sheetName!==matchedRow[4]) continue;
       const checkpoint={...before,sheetName:matchedRow[4]};
       if (row[6]===product.cost) checkpoint.lastCost=product.cost;
       if (identity?.shop && core.normalize(row[10])===core.normalize(identity.shop)) checkpoint.lastShop=row[10];

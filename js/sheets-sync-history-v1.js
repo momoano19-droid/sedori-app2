@@ -10,6 +10,25 @@ window.sedoriSheetsSync = (() => {
   const headings = ['掲載日','販売日','販売先','商品状態','商品名','販売金額','仕入金額','手数料','送料','合計仕入値','購入ショップ'];
   const money = value => Number.isSafeInteger(value) && value >= 0;
   const blank = value => value === '' || value == null;
+  function sheetProductTitle(value) {
+    const original = String(value ?? '').trim();
+    const promo = /^(?:(?:極美品|超美品|美品|良品|新品未開封|新品未使用|新品|未使用に近い|未使用品|未使用|ほぼ新品|送料無料|送料込み|匿名配送|即購入(?:OK|可)|即発送|早い者勝ち|値下げ(?:しました)?|セール|大特価)(?:[!！★☆]+)?)(?=$|[\s【\[（(])/iu;
+    let title = original;
+    while (title) {
+      const bracket = /^(?:【([^】]+)】|\[([^\]]+)\]|［([^］]+)］|（([^）]+)）|\(([^)]+)\))\s*/u.exec(title);
+      if (bracket) {
+        const label = bracket.slice(1).find(Boolean).normalize('NFKC').trim();
+        if (label.replace(promo, '').trim()) break;
+        title = title.slice(bracket[0].length).trimStart();
+        continue;
+      }
+      const prefix = promo.exec(title);
+      if (!prefix) break;
+      title = title.slice(prefix[0].length).trimStart();
+    }
+    return title || original;
+  }
+  const titleKey = title => normalize(sheetProductTitle(title)).toLowerCase().replace(/\s+/g,' ');
   function columnName(index) {
     let name = '';
     for (let n = index + 1; n; n = Math.floor((n - 1) / 26)) {
@@ -141,12 +160,12 @@ window.sedoriSheetsSync = (() => {
     const sheetName = row[4];
     const fillName = blank(sheetName) && (matchesId || matchesListing) && !formulaCell(formulas[4]) && name;
     if (!fillName && (!name || blank(sheetName) ||
-        (normalize(name) !== normalize(sheetName) && history?.sheetName !== sheetName))) {
+        (titleKey(name) !== titleKey(sheetName) && history?.sheetName !== sheetName))) {
       return { changes: [], held: ['シートの商品名と紐付けを確認してください。'], blocked: true };
     }
     const changes = [], held = [], imports = {};
     if (idColumn!==null && blank(storedId)) changes.push({column:idColumn,value:product.id});
-    if (fillName) changes.push({column:4,value:name});
+    if (fillName) changes.push({column:4,value:sheetProductTitle(name)});
     for (const {market,slot} of marketFields) {
       const sheetIds=marketCellIds(formulas[slot],market);
       const appIds=product.listingIds?.[market] || [];
@@ -218,7 +237,7 @@ window.sedoriSheetsSync = (() => {
     const held = [];
     let cost, sale;
     if (typeof row[4] !== 'string' || !row[4].trim()) return { held: ['行の商品名が空欄です。'] };
-    if (normalize(product.name) !== normalize(row[4]) && history?.sheetName !== row[4]) {
+    if (titleKey(product.name) !== titleKey(row[4]) && history?.sheetName !== row[4]) {
       return { held: ['商品名が紐付け時と異なります。'] };
     }
     if (money(product.cost) && row[6] !== product.cost) {
@@ -304,22 +323,22 @@ window.sedoriSheetsSync = (() => {
     const issues=[], groups=new Map(), nameCounts=new Map();
     const candidates=products.filter(product=>product.status==='出品中' && !linkedIds.has(product.id) && eligible(product));
     for (const product of candidates) {
-      const name=normalize(product.name).toLowerCase();
+      const name=titleKey(product.name);
       nameCounts.set(name,(nameCounts.get(name) || 0)+1);
     }
     for (const {rows} of sheets) for (const row of rows) {
-      const name=normalize(row[4]).toLowerCase();
+      const name=titleKey(row[4]);
       if (name) names.add(name);
       for (const id of [normalize(row[productIdSlot]),...listingKeys(row)]) if (id) sheetKeys.add(id);
     }
     for (const product of candidates) {
-      const name=normalize(product.name), listed=date(product.listedDate);
+      const name=sheetProductTitle(product.name), listed=date(product.listedDate);
       const message=reason=>issues.push((name || '商品名未入力')+'／'+reason);
       if (!name || !listed || listed>day || (product.date && listed<product.date) || !money(product.cost)) {
         message('出品日・商品名・仕入価格を確認してください。'); continue;
       }
       const idKeys=Object.entries(product.listingIds || {}).flatMap(([market,ids])=>ids.flatMap(id=>[market+':'+id,id]));
-      if (names.has(name.toLowerCase()) || nameCounts.get(name.toLowerCase())>1 || sheetKeys.has(product.id) ||
+      if (names.has(titleKey(name)) || nameCounts.get(titleKey(name))>1 || sheetKeys.has(product.id) ||
           idKeys.some(key=>sheetKeys.has(key) || localMarketIds.get(key)?.size>1)) {
         message('管理表に同名の商品や同じIDの候補があります。該当する行を確認してください。'); continue;
       }
@@ -342,7 +361,7 @@ window.sedoriSheetsSync = (() => {
         message(tab.title+'に数式付きの空欄行が見つかりません。'); continue;
       }
       if (!groups.has(tab.sheetId)) groups.set(tab.sheetId,{...sheet,entries:[]});
-      const cells=[[0,dateSerial(listed)],[4,product.name.trim()],[6,product.cost],[productIdSlot,product.id]];
+      const cells=[[0,dateSerial(listed)],[4,name],[6,product.cost],[productIdSlot,product.id]];
       const shop=purchaseShop(product) || String(product.source || '').trim();
       if (shop) cells.push([10,shop]);
       for (const {market,slot} of marketsForSheet) {
@@ -398,8 +417,8 @@ window.sedoriSheetsSync = (() => {
   }
 
   async function saveHistoricalSales(rows, workbook, includeInventory = false) {
-    const signature = p => p.sale ? JSON.stringify([normalize(p.name).toLowerCase(),p.sale.date,p.sale.price]) : '';
-    const nameKey = name => normalize(name).toLowerCase();
+    const signature = p => p.sale ? JSON.stringify([titleKey(p.name),p.sale.date,p.sale.price]) : '';
+    const nameKey = titleKey;
     const index = (map, key, value) => {
       if (!key) return;
       if (!map.has(key)) map.set(key, []);
@@ -840,7 +859,7 @@ window.sedoriSheetsSync = (() => {
           const product=byId.get(entry.productId);
           if (normalize(fields[productIdSlot])===(entry.id || '') &&
               layouts.get(entry.sheetId).listing.every(({slot})=>normalize(fields[slot])===(entry.values[slot] || '')) &&
-              (blank(fields[4]) || normalize(fields[4])===normalize(product.name))) checks.push(entry);
+              (blank(fields[4]) || titleKey(fields[4])===titleKey(product.name))) checks.push(entry);
           else issues.push(bySheet.get(entry.sheetId).title+' '+entry.row+'行／商品名または商品IDを確認してください。');
         }
       }
@@ -955,5 +974,5 @@ window.sedoriSheetsSync = (() => {
     return { tabs, allTabs, tabValues, tabHeaders, templateVersions, batchTemplateUpdate, removeListedRow, batchMonths, importProductRows, linkRows, ranges, historyRanges, layout, prepareIdColumns, readIds, checkNewLinks, linkMany, lookup, writeCells, listingSheets, addListingRows };
   }
 
-  return { parseSheetDate:date, saveHistoricalSales, listingMetadataId, plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, newListingRows, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, markRemovedListings, createApi };
+  return { sheetProductTitle, titleKey, parseSheetDate:date, saveHistoricalSales, listingMetadataId, plan, sheetSalePlan, sheetLayout, sheetRecord, physicalColumn, productIdSlot, marketSlots, columnName, identityPlan, newLinks, newListingRows, listingIndex, listingIdsFromText, saveListingIds, rowKey, money, normalize, headings, readProducts, applySales, applyListingImports, markRemovedListings, createApi };
 })();

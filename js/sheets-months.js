@@ -137,7 +137,7 @@ window.sedoriSheetMonths = (() => {
       }
       const title = month(product) || '仕入日不明';
       const cells = [day(product.listedDate) ? serial(product.listedDate) : null,
-        saleDay ? serial(saleDay) : null,sale?.platform,product.condition,product.name,
+        saleDay ? serial(saleDay) : null,sale?.platform,product.condition,core.sheetProductTitle(product.name),
         sale?.price,product.cost,sale?.fee,sale?.shipping,null,product.storeName || product.source,
         product.id,...['メルカリ','ヤフオク','ラクマ'].map(market=>(product.listingIds?.[market] || []).join('\n')),
         purchaseDay ? serial(purchaseDay) : null,product.method,product.category,sale?.status || product.status,
