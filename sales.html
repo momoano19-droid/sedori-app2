@@ -66,6 +66,20 @@
 .saleCardActions summary::-webkit-details-marker{display:none}
 .saleCardActions summary::after{content:'▾'}
 .sales .saleCardActions details button{margin-top:6px;background:#fbe3e3;color:#982727}
+/* Compact cards keep the amounts visible while sharing the last row with the actions. */
+.sales #list article.saleCardCompact{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;margin-bottom:8px;padding:8px;border-radius:12px}
+.saleCardCompact>.saleCardHeader,.saleCardCompact>.saleCardMetrics{grid-column:1/-1}
+.saleCardCompact .saleCardHeader{gap:8px}
+.sales #list article.saleCardCompact .saleCardPhoto{flex-basis:clamp(48px,15vw,62px)}
+.saleCardCompact .saleCardTitle>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:1.3}
+.saleCardCompact .saleCardMeta{margin-top:3px;gap:3px 5px;font-size:11px}
+.saleCardCompact .saleCardPlatform,.saleCardCompact .saleCardStatus{padding:2px 5px}
+.saleCardCompact .saleCardMetrics{gap:4px;padding-top:5px}
+.saleCardCompact .saleCardMetrics>div{padding:4px 5px}
+.saleCardCompact .saleCardMetrics strong{font-size:clamp(13px,3.8vw,17px)}
+.saleCardCompact .saleCardCosts{align-self:center;gap:2px 6px;font-size:11px;line-height:1.4}
+.sales #list article.saleCardCompact>.saleCardActions{grid-template-columns:repeat(2,minmax(48px,auto));gap:4px}
+.sales .saleCardCompact .saleCardActions button,.saleCardCompact .saleCardActions summary{min-height:40px;padding:4px 7px;border-radius:8px;font-size:11px;white-space:nowrap}
 #salePhotoViewer{box-sizing:border-box;width:min(94vw,640px);max-height:94dvh;padding:12px;border:0;border-radius:14px;color:#162b4a}
 #salePhotoViewer::backdrop{background:#0c192bd9}
 #saleViewerImage{display:block;width:100%;max-height:68dvh;object-fit:contain;touch-action:pan-y pinch-zoom}
@@ -102,7 +116,7 @@
 .displayOptions>summary:focus-visible{outline:3px solid #3976f6;outline-offset:2px}
 .displayOptionsBody{padding:10px 12px 2px;border:1px solid #d5deed;border-top:0;border-radius:0 0 12px 12px}
 .displayOptions[open]>summary{border-radius:12px 12px 0 0}
-</style></head><body class="proNavPage"><main class="container"><header class="appHeader card"><h1 class="appTitle">売上管理</h1><div class="appSub">販売記録と実利益を管理する専用画面。</div></header><section class="card sales"><label>対象月<input type="month" id="month"></label><details class="displayOptions"><summary><span>表示設定</span><span class="displayOptionsToggle" aria-hidden="true"></span></summary><div class="displayOptionsBody"><label>表示形式<select id="salesLayout"><option value="compact">コンパクト</option><option value="detail" selected>詳細</option></select></label><label>長押しスクロール速度<select id="scrollSpeed"><option value="slow">ゆっくり</option><option value="normal" selected>標準</option><option value="fast">速い</option></select></label></div></details><details id="monthlyExpensePanel">
+</style></head><body class="proNavPage"><main class="container"><header class="appHeader card"><h1 class="appTitle">売上管理</h1><div class="appSub">販売記録と実利益を管理する専用画面。</div></header><section class="card sales"><label>対象月<input type="month" id="month"></label><details class="displayOptions"><summary><span>表示設定</span><span class="displayOptionsToggle" aria-hidden="true"></span></summary><div class="displayOptionsBody"><label>表示形式<select id="salesLayout"><option value="compact" selected>コンパクト</option><option value="detail">詳細</option></select></label><label>長押しスクロール速度<select id="scrollSpeed"><option value="slow">ゆっくり</option><option value="normal" selected>標準</option><option value="fast">速い</option></select></label></div></details><details id="monthlyExpensePanel">
   <summary>月別の送料・梱包費・その他経費を入力</summary>
   <form id="monthlyExpenseForm">
     <p id="monthlyExpensePeriod"></p>
@@ -131,4 +145,4 @@
     <span id="saleViewerCount" aria-live="polite"></span>
     <button id="saleViewerNext" type="button">次の写真</button>
   </div>
-</dialog><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=sale-card-gallery"></script></body></html>
+</dialog><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=sale-card-compact"></script></body></html>
