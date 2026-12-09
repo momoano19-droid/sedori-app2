@@ -66,20 +66,23 @@
 .saleCardActions summary::-webkit-details-marker{display:none}
 .saleCardActions summary::after{content:'▾'}
 .sales .saleCardActions details button{margin-top:6px;background:#fbe3e3;color:#982727}
-/* Compact cards keep the amounts visible while sharing the last row with the actions. */
-.sales #list article.saleCardCompact{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;margin-bottom:8px;padding:8px;border-radius:12px}
+/* Compact sales cards */
+.sales #list article.saleCardCompact{grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;margin-bottom:8px;padding:9px;border-radius:13px}
 .saleCardCompact>.saleCardHeader,.saleCardCompact>.saleCardMetrics{grid-column:1/-1}
-.saleCardCompact .saleCardHeader{gap:8px}
-.sales #list article.saleCardCompact .saleCardPhoto{flex-basis:clamp(48px,15vw,62px)}
-.saleCardCompact .saleCardTitle>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:14px;line-height:1.3}
-.saleCardCompact .saleCardMeta{margin-top:3px;gap:3px 5px;font-size:11px}
-.saleCardCompact .saleCardPlatform,.saleCardCompact .saleCardStatus{padding:2px 5px}
-.saleCardCompact .saleCardMetrics{gap:4px;padding-top:5px}
-.saleCardCompact .saleCardMetrics>div{padding:4px 5px}
-.saleCardCompact .saleCardMetrics strong{font-size:clamp(13px,3.8vw,17px)}
-.saleCardCompact .saleCardCosts{align-self:center;gap:2px 6px;font-size:11px;line-height:1.4}
-.sales #list article.saleCardCompact>.saleCardActions{grid-template-columns:repeat(2,minmax(48px,auto));gap:4px}
-.sales .saleCardCompact .saleCardActions button,.saleCardCompact .saleCardActions summary{min-height:40px;padding:4px 7px;border-radius:8px;font-size:11px;white-space:nowrap}
+.saleCardCompact .saleCardHeader{align-items:center;gap:8px}
+.sales #list article.saleCardCompact .saleCardPhoto{flex-basis:clamp(47px,14vw,58px)}
+.saleCardCompact .saleCardTitle>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:clamp(13px,3.55vw,15px);line-height:1.35;text-wrap:pretty}
+.saleCardCompact .saleCardMeta{margin-top:4px;gap:3px 6px;font-size:11px;line-height:1.35}
+.saleCardCompact .saleCardPlatform,.saleCardCompact .saleCardStatus{padding:2px 6px}
+.saleCardCompact .saleCardMetrics{gap:5px;padding-top:6px}
+.saleCardCompact .saleCardMetrics>div{display:grid;align-content:start;gap:2px;padding:5px 6px}
+.saleCardCompact .saleCardMetrics small{font-size:11px;line-height:1.15}
+.saleCardCompact .saleCardMetrics strong{font-size:clamp(13px,3.9vw,17px);line-height:1.15;font-variant-numeric:tabular-nums}
+.saleCardCompact .saleCardMetrics small:last-child{font-size:10px}
+.saleCardCompact .saleCardCosts{align-self:center;gap:2px 7px;font-size:11px;line-height:1.35}
+.sales #list article.saleCardCompact>.saleCardActions{grid-template-columns:repeat(2,minmax(45px,auto));gap:4px}
+.sales .saleCardCompact .saleCardActions button,.saleCardCompact .saleCardActions summary{min-height:36px;padding:4px 8px;border-radius:8px;font-size:11px;white-space:nowrap}
+.sales .saleCardCompact .saleCardActions>button{background:#eaf0ff;color:#224791}
 #salePhotoViewer{box-sizing:border-box;width:min(94vw,640px);max-height:94dvh;padding:12px;border:0;border-radius:14px;color:#162b4a}
 #salePhotoViewer::backdrop{background:#0c192bd9}
 #saleViewerImage{display:block;width:100%;max-height:68dvh;object-fit:contain;touch-action:pan-y pinch-zoom}
