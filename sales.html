@@ -37,21 +37,42 @@
 .saleCardPhotos{flex:0 0 auto;flex-direction:column}
 #salePhotoPreviews button{display:block;margin:4px 0 10px}
 </style><style>
-.sales #list article{flex-wrap:wrap}
-.sales #list article>.saleCardPhotos{flex:0 0 64px}
-.sales #list article>.saleCardPhotos img{width:64px;height:64px;object-fit:contain}
-.saleCardStatus{display:table;background:#edf0f5;color:#20243b;font-size:12px;border-radius:8px;margin:5px 0;padding:3px 8px}
-.saleCardMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:6px 0 8px}
-.saleCardMetrics>div{min-width:0;background:#f4f6fa;border-radius:8px;padding:5px 4px}
-.saleCardMetrics small,.saleCardMetrics strong{display:block;font-size:12px;overflow-wrap:anywhere}
-.saleCardMetrics small{color:#626b7a;font-size:10px;margin-bottom:3px}
-.sales #list article>.saleCardActions{flex:0 0 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-items:start}
+.sales #list article{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0 0 12px;padding:12px;border:1px solid #dce5f2;border-radius:16px;background:#fff;box-shadow:0 2px 6px #2139590b}
+.saleCardHeader{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.sales #list article .saleCardPhoto{position:relative;flex:0 0 clamp(60px,21vw,86px);aspect-ratio:1;padding:0;margin:0;overflow:hidden;border-radius:10px;background:#edf2f9}
+.sales #list article .saleCardPhoto img{display:block;width:100%;height:100%;object-fit:cover}
+.saleCardPhoto span{position:absolute;bottom:4px;right:4px;padding:2px 5px;border-radius:6px;background:#142745dc;color:#fff;font-size:11px}
+.saleCardTitle{min-width:0;overflow-wrap:anywhere;color:#162b4a}
+.saleCardTitle>strong{font-size:clamp(14px,4vw,18px);line-height:1.35}
+.saleCardMeta,.saleCardCosts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:#4c5d73;font-size:12px}
+.saleCardMeta{margin-top:6px}
+.saleCardPlatform,.saleCardStatus{padding:3px 6px;border-radius:7px;font-weight:700}
+.saleCardPlatform{background:#eaf0ff;color:#214683}
+.saleCardStatus{background:#e5f5ee;color:#176548}
+.saleCardMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding-top:9px;border-top:1px solid #e0e7f1}
+.saleCardMetrics>div{min-width:0;background:#f4f6fa;border-radius:8px;padding:6px 5px}
+.saleCardMetrics small,.saleCardMetrics strong{display:block;overflow-wrap:anywhere}
+.saleCardMetrics small{font-size:11px;color:#4c5d73}
+.saleCardMetrics strong{font-size:clamp(13px,4vw,19px);color:#152e52;line-height:1.25}
+.saleCardMetrics .saleMetricProfit{background:#e5f5ee}
+.saleMetricProfit strong{color:#126447}
+.saleCardMetrics .saleMetricLoss{background:#fff1ee}
+.saleMetricLoss strong{color:#a42e2e}
+.sales #list article>.saleCardActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:start}
 .saleCardActions details{min-width:0}
-.sales .saleCardActions button,.saleCardActions summary{width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:10px;border-radius:12px;background:#edf0f5;color:#20243b;text-align:center;font-weight:bold;font-size:13px}
+.sales .saleCardActions button,.saleCardActions summary{width:100%;box-sizing:border-box;min-height:44px;margin:0;padding:8px;border-radius:10px;background:#edf2fa;color:#203b63;text-align:center;font-weight:700;font-size:13px}
+.sales .saleCardActions>button{background:#2858ce;color:#fff}
 .saleCardActions summary{display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;list-style:none}
 .saleCardActions summary::-webkit-details-marker{display:none}
 .saleCardActions summary::after{content:'▾'}
 .sales .saleCardActions details button{margin-top:6px;background:#fbe3e3;color:#982727}
+#salePhotoViewer{box-sizing:border-box;width:min(94vw,640px);max-height:94dvh;padding:12px;border:0;border-radius:14px;color:#162b4a}
+#salePhotoViewer::backdrop{background:#0c192bd9}
+#saleViewerImage{display:block;width:100%;max-height:68dvh;object-fit:contain;touch-action:pan-y pinch-zoom}
+#saleViewerNav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+#saleViewerNav[hidden]{display:none}
+#salePhotoViewer button{min-height:44px;border:0;border-radius:8px;padding:6px 12px;background:#edf2fa;color:#203b63;font-weight:700}
+#saleViewerClose{display:block;margin:0 0 8px auto}
 </style><style>
 #monthlyExpensePanel{margin:10px 0 14px}
 #monthlyExpensePanel>summary{
@@ -102,4 +123,12 @@
 </fieldset><p id="estimate"></p><button type="submit">保存する</button><button type="button" id="cancel">キャンセル</button></form></section></main><nav class="proBottomNav" aria-label="メインメニュー"><a href="./home.html"><span aria-hidden="true">🏠</span><span>ホーム</span></a><a href="./index.html"><span aria-hidden="true">🏬</span><span>店舗</span></a><a href="./inventory.html"><span aria-hidden="true">📦</span><span>仕入・在庫</span></a><a href="./sales.html" aria-current="page"><span aria-hidden="true">💰</span><span>売上</span></a><a href="./report.html"><span aria-hidden="true">📊</span><span>分析</span></a></nav><div class="scrollControls" role="group" aria-label="ページのスクロール">
   <button type="button" data-direction="-1" aria-label="一番上へ。長押しで上にスクロール">↑</button>
   <button type="button" data-direction="1" aria-label="一番下へ。長押しで下にスクロール">↓</button>
-</div><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=editor-ids"></script></body></html>
+</div><dialog id="salePhotoViewer" aria-label="商品写真">
+  <button id="saleViewerClose" type="button" autofocus>閉じる</button>
+  <img id="saleViewerImage" alt="">
+  <div id="saleViewerNav" hidden>
+    <button id="saleViewerPrev" type="button">前の写真</button>
+    <span id="saleViewerCount" aria-live="polite"></span>
+    <button id="saleViewerNext" type="button">次の写真</button>
+  </div>
+</dialog><script src="./js/scroll-controls.js?v=2"></script><script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/product-list.js?v=1"></script><script src="./js/product-photo.js?v=1"></script><script src="./js/purchase-links.js?v=purchase-entry"></script><script src="./js/purchase-daily.js?v=sheet-purchase-month"></script><script src="./js/monthly-expenses.js?v=net-costs"></script><script src="./js/product-edit-ids.js?v=1"></script><script src="./js/sales-card-view-v1.js?v=sale-card-gallery"></script></body></html>
