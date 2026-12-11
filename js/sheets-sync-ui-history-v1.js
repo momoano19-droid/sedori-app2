@@ -3,6 +3,7 @@
   const core = window.sedoriSheetsSync, $ = id => document.getElementById(id);
   const sheetEntry=document.documentElement.classList.contains('sheet-entry');
   const scope = 'https://www.googleapis.com/auth/spreadsheets';
+  const defaultClient = '169027086365-hhpk0974oolvrc0eef4bjocnn0ukd38k.apps.googleusercontent.com';
   const setupKey = 'sedori_sheets_connection_v1';
   let api, workbook, timer, templateChecked=false, tabs=[], products=[], visibleRows=[], busy=false, authorizing=false;
 
@@ -11,8 +12,9 @@
     catch { return fallback; }
   }
   const settings = load(setupKey,{});
-  $('client').value = settings.client || '';
   $('book').value = settings.book || '';
+  $('client').value = settings.client || defaultClient;
+  $('connectionSettings').open = !$('book').value;
   const checkpointKey = () => setupKey + '_' + workbook;
   const report = (id,message) => { $(id).textContent=message; };
   function showConnection(connected) {
@@ -52,7 +54,7 @@
     const selected=$('product').value;
     const query=core.normalize($('query').value).toLowerCase();
     const found=products.filter(p=>core.normalize(p.name).toLowerCase().includes(query)).slice(0,100);
-    options($('product'),found.map(p=>[p.id,p.name+' / '+(p.date||'仕入日未入力')+' / '+p.cost.toLocaleString('ja-JP')+'円 / '+p.status]));
+    options($('product'),found.map(p=>[p.id,p.name+' / '+(p.date||'仕入日未入力')+' / '+(p.cost == null ? '仕入値未入力' : p.cost.toLocaleString('ja-JP')+'円')+' / '+p.status]));
     if ($('product').value!==selected) showListingIds();
   }
   async function readTab() {
@@ -107,13 +109,19 @@
   $('disconnect').onclick=()=>{disconnect();report('status','接続を終了しました。');};
   $('connect').onclick=()=>{
     if (busy || authorizing || api) return;
-    const client=$('client').value.trim(), url=$('book').value.trim();
+    const client=$('client').value.trim() || defaultClient, url=$('book').value.trim();
     const book=/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/.exec(url)?.[1] || url;
     const validClient=/^[\w-]+\.apps\.googleusercontent\.com$/.test(client);
-    if (!validClient || !/^[\w-]{20,}$/.test(book)) {
+    if (!/^[\w-]{20,}$/.test(book)) {
       $('connectionSettings').open=true;
-      $(validClient?'book':'client').focus();
-      report('status','OAuthクライアントIDと管理表のURLを入力してください。'); return;
+      $('book').focus();
+      report('status','ご自身の仕入れ管理表のURLを入力してください。'); return;
+    }
+    if (!validClient) {
+      $('connectionSettings').open=true;
+      $('oauthSettings').open=true;
+      $('client').focus();
+      report('status','独自のOAuthクライアントIDを確認してください。標準設定を使う場合は、この欄を空にしてください。'); return;
     }
     const oauth=window.google?.accounts?.oauth2;
     if (!oauth) {report('status','Google接続を読み込み中です。少し待ってから押してください。');return;}
