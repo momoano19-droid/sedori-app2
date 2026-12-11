@@ -84,8 +84,11 @@ button:disabled{opacity:.5}
 <details id="connectionSettings">
 <summary>接続設定</summary>
 <div class="grid">
+<label>ご自身の仕入れ管理表のURLまたはID<input id="book" type="text" spellcheck="false" autocomplete="off"></label>
+<details id="oauthSettings">
+<summary>詳細設定（独自のGoogle接続を使う場合）</summary>
 <label>OAuthクライアントID<input id="client" type="text" spellcheck="false" autocomplete="off"></label>
-<label>仕入れ管理表のURLまたはID<input id="book" type="text" spellcheck="false" autocomplete="off"></label>
+</details>
 </div>
 </details>
 <div class="actions">
@@ -107,7 +110,7 @@ button:disabled{opacity:.5}
 </div>
 </div>
 </main>
-<script src="./js/sheets-sync-history-v1.js?v=title-prefix"></script>
-<script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/sheets-months.js?v=title-prefix"></script><script src="./js/sheets-template-update.js?v=1"></script><script src="./js/sheets-listing-removals-listing-v1.js"></script><script src="./js/sheets-historical-sales-v1.js?v=partial-sync"></script><script src="./js/sheets-sync-ui-history-v1.js?v=title-prefix"></script>
+<script src="./js/sheets-sync-history-v1.js?v=cost-import"></script>
+<script src="./js/sheets-sale-auto.js?v=partial-sync"></script><script src="./js/sheets-months.js?v=title-prefix"></script><script src="./js/sheets-template-update.js?v=1"></script><script src="./js/sheets-listing-removals-listing-v1.js"></script><script src="./js/sheets-historical-sales-v1.js?v=cost-import"></script><script src="./js/sheets-sync-ui-history-v1.js?v=default-oauth-client"></script>
 </body>
 </html>
