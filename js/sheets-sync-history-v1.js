@@ -446,7 +446,7 @@ window.sedoriSheetsSync = (() => {
       let added = 0, updated = 0, skipped = 0;
       const issues = [];
       for (const row of rows) {
-        const {externalId,sheet,rowKey:position,...data}=row;
+        const {externalId,sheet,rowKey:position,costOnly,...data}=row;
         if (externalId && stagedIds.has(externalId)) { skipped++; continue; }
         const stamp=signature(row);
         const key=JSON.stringify([workbook,externalId || stamp || position]);
@@ -468,16 +468,34 @@ window.sedoriSheetsSync = (() => {
           issues.push(sheet+'／'+data.name+'（商品を一意に確認できません）');
           continue;
         }
-        if (!includeInventory && current?.sale) { skipped++; continue; }
-        if (current?.sale && data.sale && signature(current)!==stamp) {
-          issues.push(sheet+'／'+data.name+'（登録済みの販売日または販売金額と異なります）');
-          continue;
-        }
-        if (current?.date && data.sale && current.date>data.sale.date) {
-          issues.push(sheet+'／'+data.name+'（販売日がアプリの仕入日より前）');
-          continue;
-        }
         const prior=current?.sheetSaleSource?.values;
+        const where = sheet+'／'+data.name;
+        const saleConflict = current?.sale && data.sale && signature(current)!==stamp
+          ? '登録済みの販売日または販売金額と異なります'
+          : current?.date && data.sale && current.date>data.sale.date
+            ? '販売日がアプリの仕入日より前' : '';
+        if (saleConflict) issues.push(where+'（'+saleConflict+'）');
+        if (costOnly || saleConflict || (!includeInventory && current?.sale)) {
+          const verifiedProduct = current && (linkedId || (!costOnly && !saleConflict && bySignature.includes(current.id)));
+          if (verifiedProduct && money(data.cost) && current.cost !== data.cost) {
+            if (blank(current.cost) || current.cost === prior?.cost) {
+              const source = current.sheetSaleSource || {key,book:workbook,row:position,tab:sheet,values:{}};
+              const next = {...current,cost:data.cost,updatedAt:new Date().toISOString(),
+                sheetSaleSource:{...source,values:{...source.values,cost:data.cost}}};
+              store.put(next);
+              local.set(current.id,next);
+              used.add(current.id);
+              updated++;
+              continue;
+            }
+            issues.push(where+'（アプリと管理表で仕入金額が異なります）');
+          }
+          skipped++;
+          continue;
+        }
+        if (current && money(data.cost) && !blank(current.cost) && current.cost !== data.cost && current.cost !== prior?.cost) {
+          issues.push(where+'（アプリと管理表で仕入金額が異なります）');
+        }
         const id=current?.id || crypto.randomUUID();
         const initial=current || {id,name:data.name,cost:null,date:'',listedDate:'',source:'',category:'',memo:'',
           method:'',platform:data.sale?.platform || '未定',price:null,fee:null,shipping:null,photo:null,photo2:null,
@@ -938,6 +956,17 @@ window.sedoriSheetsSync = (() => {
           '=IF('+ref('商品名')+'="","",SUM('+['仕入金額','手数料','送料','取込梱包費'].map(ref).join(',')+'))'}};
         values[position('商品利益')]={userEnteredValue:{formulaValue:
           '=IF(OR('+ref('販売日')+'="",'+ref('販売金額')+'=""),"",'+ref('販売金額')+'-'+ref('合計仕入値')+')'}};
+        if (['購入数','合計購入金額','利益','合計利益'].every(label=>position(label)>=0)) {
+          const quantity=ref('購入数'), cost=ref('仕入金額'), price=ref('販売金額');
+          const profit=ref('利益'), totalCost=ref('合計仕入値');
+          const count='IF('+quantity+'="",1,'+quantity+')';
+          values[position('合計購入金額')]={userEnteredValue:{formulaValue:
+            '=IF('+cost+'="","",'+cost+'*'+count+')'}};
+          values[position('利益')]={userEnteredValue:{formulaValue:
+            '=IF('+price+'="","",'+price+'-'+totalCost+')'}};
+          values[position('合計利益')]={userEnteredValue:{formulaValue:
+            '=IF('+profit+'="","",'+profit+'*'+count+')'}};
+        }
         requests.push({updateCells:{start:{sheetId,rowIndex,columnIndex:0},rows:[{values}],
           fields:'userEnteredValue,userEnteredFormat.numberFormat'}});
         requests.push({createDeveloperMetadata:{developerMetadata:{
@@ -954,7 +983,7 @@ window.sedoriSheetsSync = (() => {
       const headers=[];
       for (let start=0;start<tabs.length;start+=35) {
         const params=new URLSearchParams();
-        for (const tab of tabs.slice(start,start+35)) params.append('ranges',quote(tab.title)+'!A3:V3');
+        for (const tab of tabs.slice(start,start+35)) params.append('ranges',quote(tab.title)+'!A3:'+columnName(tab.gridProperties.columnCount-1)+'3');
         const result=await request('/values:batchGet?'+params,undefined,'配布用ひな形の見出し確認');
         headers.push(...result.valueRanges.map(range=>range.values?.[0] || []));
       }

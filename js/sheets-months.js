@@ -32,11 +32,11 @@ window.sedoriSheetMonths = (() => {
     const unknown = all.find(tab => tab.title === '仕入日不明');
     if (!summary || !unknown) throw Error('配布用ひな形の「月次集計」「仕入日不明」を確認してください。');
     const [header, summaryRows] = await Promise.all([
-      api.tabValues(unknown.title,'A3:V3'),
+      api.tabValues(unknown.title,'A3:'+core.columnName(unknown.gridProperties.columnCount-1)+'3'),
       api.tabValues(summary.title,'A7:I'+summary.gridProperties.rowCount)
     ]);
     if (!core.sheetLayout(header[0] || []) ||
-        !detailHeaders.every((label,index) => header[0][15+index] === label) ||
+        !detailHeaders.every(label => header[0].includes(label) && header[0].indexOf(label) === header[0].lastIndexOf(label)) ||
         !summaryHeaders.every((label,index) => summaryRows[0]?.[index] === label)) {
       throw Error('配布用ひな形の見出しを確認してください。');
     }
@@ -76,8 +76,9 @@ window.sedoriSheetMonths = (() => {
       while (occupied.has(nextId)) nextId++;
       const sheetId = nextId++;
       requests.push({duplicateSheet:{sourceSheetId:unknown.sheetId,newSheetId:sheetId,newSheetName:title}},
-        {updateCells:{range:{sheetId,startRowIndex:3,endRowIndex:unknown.gridProperties.rowCount,
-          startColumnIndex:0,endColumnIndex:22},rows:[],fields:'userEnteredValue'}},
+        ...header[0].flatMap((label,index) => ['合計仕入値','商品利益','合計購入金額','利益','合計利益'].includes(label) ? [] :
+          [{updateCells:{range:{sheetId,startRowIndex:3,endRowIndex:unknown.gridProperties.rowCount,
+            startColumnIndex:index,endColumnIndex:index+1},rows:[],fields:'userEnteredValue'}}]),
         {updateCells:{start:{sheetId,rowIndex:1,columnIndex:1},rows:rows([[title+'　仕入れ・販売明細']]),fields:'userEnteredValue'}},
         {repeatCell:{range:{sheetId,startRowIndex:3,endRowIndex:103,startColumnIndex:line('合計仕入値'),endColumnIndex:line('合計仕入値')+1},
           cell:field('=IF('+c('商品名',4)+'="","",SUM('+['仕入金額','手数料','送料','取込梱包費'].map(label=>c(label,4)).join(',')+'))'),fields:'userEnteredValue'}},
