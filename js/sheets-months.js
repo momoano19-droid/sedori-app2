@@ -157,6 +157,18 @@ window.sedoriSheetMonths = (() => {
         written+=batch.length;
       }
     }
+    const border = {style:'SOLID',colorStyle:{rgbColor:{red:0.22,green:0.25,blue:0.30}}};
+    const borderRequests = [];
+    for (const {tab,layout,appendRowIndex} of sheets) {
+      const endRowIndex = appendRowIndex + (groups.get(tab.title)?.length ?? 0);
+      if (!layout || endRowIndex <= 3) continue;
+      borderRequests.push({updateBorders:{
+        range:{sheetId:tab.sheetId,startRowIndex:3,endRowIndex,
+          startColumnIndex:0,endColumnIndex:positions.get(tab.title).length},
+        top:border,bottom:border,left:border,right:border,innerHorizontal:border,innerVertical:border
+      }});
+    }
+    if (borderRequests.length) await api.batchMonths(borderRequests);
     return {months,written,skipped,issues};
   }
 
