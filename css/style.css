@@ -6226,3 +6226,33 @@ button {
 .storeInsightSummary .insightProfitText,.storeInsightSummary .insightUncertain{flex-basis:100%;overflow-wrap:anywhere;}
 .insightProfitText{color:#92400e;}
 .insightUncertain{color:#64748b;}
+
+/* Tap-to-expand trend reason, shared by compact and detailed store cards. */
+.insightBadges{align-items:flex-start;}
+.insightTrendDetails{min-width:0;max-width:100%;flex:0 1 auto;}
+.insightTrendDetails[open]{flex:1 1 100%;}
+.insightTrendDetails>summary{
+  cursor:pointer;list-style:none;min-height:32px;box-sizing:border-box;
+  gap:5px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.insightTrendDetails>summary::-webkit-details-marker{display:none;}
+.insightTrendDetails>summary::after{content:"▾";font-size:13px;line-height:1;}
+.insightTrendDetails[open]>summary::after{transform:rotate(180deg);}
+.insightTrendDetails>summary:focus-visible{outline:2px solid #2563eb;outline-offset:2px;}
+.insightTrendPanel{
+  box-sizing:border-box;width:100%;padding:10px;margin:6px 0 2px;
+  background:#f8fafc;border:1px solid #dbe3ed;border-radius:10px;
+  color:#24364b;font-size:12px;line-height:1.5;overflow-wrap:anywhere;
+}
+.insightTrendHeading{display:block;font-size:14px;margin:0 0 6px;color:#17233b;}
+.insightTrendTable{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;}
+.insightTrendTable th,.insightTrendTable td{padding:6px 3px;text-align:right;border-bottom:1px solid #e2e8f0;vertical-align:middle;}
+.insightTrendTable thead th{font-weight:700;color:#475569;}
+.insightTrendTable th:first-child{width:28%;text-align:left;}
+.insightTrendTable td{font-variant-numeric:tabular-nums;}
+.insightTrendChanges{display:flex;flex-wrap:wrap;gap:4px 12px;margin:9px 0 5px;font-weight:800;}
+.insightTrendPositive{color:#166534;}
+.insightTrendNegative{color:#b91c1c;}
+.insightTrendReasons{margin:6px 0 8px;padding-left:18px;}
+.insightTrendReasons li+li{margin-top:4px;}
+.insightTrendDates{font-size:11px;color:#64748b;line-height:1.5;overflow-wrap:anywhere;}
