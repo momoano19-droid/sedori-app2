@@ -1,4 +1,4 @@
-const CACHE_NAME = "sedori-v196-store-insights";
+const CACHE_NAME = "sedori-v197-store-insights-avg";
 
 const STATIC_URLS = [
   "./",
@@ -6,9 +6,9 @@ const STATIC_URLS = [
   "./report.html",
   "./manifest.json",
   "./css/style.css?v=store-insights1",
-  "./js/app.js?v=store-insights1",
+  "./js/app.js?v=store-insights2",
   "./js/report.js?v=store-insights1",
-  "./js/store-insights.js?v=1",
+  "./js/store-insights.js?v=2",
   "./js/utils.js?v=store-insights1",
   "./js/storage.js?v=store-insights1",
   "./js/features.js?v=store-insights1",
