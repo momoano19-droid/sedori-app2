@@ -6292,3 +6292,78 @@ button {
 .insightScoreFinal small{font-size:11px;font-weight:500;}
 .insightScoreHold{font-weight:700;color:#475569;}
 .insightScoreNote{color:#64748b;font-size:11px;margin-top:6px;}
+
+/* Slim store cards: compact mode only. Detailed layout is unchanged. */
+.compactCardSlim.item{
+  padding:10px 12px;
+  margin-bottom:9px;
+}
+.compactCardSlim.item:last-child{margin-bottom:0;}
+.compactCardSlim .compactTopLine{
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;
+  margin-bottom:5px;
+}
+.compactCardSlim .compactTopLine .evalLabel{
+  min-height:28px; padding:0 8px; font-size:12px;
+}
+.compactCardSlim .compactTopLine .insightTrendDetails>summary{
+  min-height:32px; padding:4px 6px; white-space:nowrap;
+}
+.compactCardSlim .compactTopLine .insightTrendDetails[open]{order:2;flex:1 1 100%;}
+.compactCardSlim .storeMiniMemoBtn{
+  flex:1 1 76px; width:auto; min-width:72px; max-width:104px;
+  min-height:32px; height:32px;
+}
+.compactCardSlim .storeMiniMemoScroll{font-size:12px;line-height:29px;}
+.compactCardSlim .insightBadges{margin:0 0 4px;gap:4px;}
+.compactCardSlim .name{font-size:18px;line-height:1.35;}
+.compactCardSlim .compactMetrics{
+  align-items:center; gap:0 8px; padding:3px 8px 6px;
+  margin:5px 0; font-size:12px;
+}
+.compactCardSlim .compactMetrics>strong{font-size:14px;white-space:nowrap;}
+.compactCardSlim .compactMetrics .insightScoreDetails{margin-left:auto;}
+.compactCardSlim .compactMetrics .insightScoreConfidence{display:none;}
+.compactCardSlim .compactMetrics .insightScoreDetails[open]{flex-basis:100%;margin-left:0;}
+.compactCardSlim .compactMetrics .insightScoreNumber{font-size:13px;}
+.compactCardSlim .compactMetricSecond{
+  display:flex;flex:1 1 100%;align-items:baseline;justify-content:space-between;
+  flex-wrap:wrap;gap:2px 8px;line-height:1.5;
+}
+.compactCardSlim .compactStoreStatus{
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;
+  margin:4px 0 7px;font-size:12px;line-height:1.5;
+}
+.compactCardSlim .compactStoreStatus>span{white-space:nowrap;}
+.compactCardSlim .compactDistance{color:#255ad9;font-weight:800;}
+.compactCardSlim .compactStoreStatus .compactBusiness{margin:0;display:inline;font-size:12px;}
+.compactCardSlim .compactRestock{color:#b7791f;font-weight:800;}
+.compactCardSlim .compactActionRow{
+  gap:6px;margin-top:5px;grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.compactCardSlim .compactActionRow>*{
+  min-width:0;min-height:44px;padding:0 5px;font-size:14px;border-radius:11px;
+}
+.compactCardSlim .todayToggleBtn{justify-content:center;gap:6px;}
+.compactCardSlim .todayToggleText{font-size:14px;}
+.compactCardSlim .todayToggleBox{width:20px;height:20px;min-width:20px;min-height:20px;border-radius:6px;}
+.compactCardSlim .todayToggleNative:focus-visible+.todayToggleBox{outline:2px solid #2563eb;outline-offset:2px;}
+.compactCardSlim .storeDwellExitBtn{white-space:normal;line-height:1.2;}
+.compactCardSlim .compactTools{grid-template-columns:repeat(3,minmax(0,1fr));}
+.compactCardSlim .compactDetailToggle{background:#eef1f7;color:#1f2340;}
+.compactCardSlim .compactDetailToggle::after{content:" ▾";font-size:12px;}
+.compactCardSlim .compactDetailToggle[aria-expanded="true"]{background:#dbeafe;color:#1d4ed8;}
+.compactCardSlim .compactDetailToggle[aria-expanded="true"]::after{content:" ▴";}
+.compactCardSlim .compactStoreDetails[hidden]{display:none!important;}
+.compactCardSlim .compactStoreDetails{
+  display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px;
+  border:1px solid #dbe3ed;border-radius:10px;background:#f8fafc;
+  overflow-wrap:anywhere;
+}
+.compactCardSlim .compactDetailStats,
+.compactCardSlim .compactDetailHistory,
+.compactCardSlim .compactDetailBadges{
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;
+}
+.compactCardSlim .compactStoreDetails .businessInfo{margin-top:0;}
+.compactCardSlim .compactStoreDetails .mt8{margin-top:0;}
