@@ -15,6 +15,27 @@
     return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2;
   };
 
+  const mean = xs => xs.length ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+
+  // Suppress only unusually high visit profits in the assessment. Keep zero
+  // and negative values, and keep every actual visit/log intact. The baseline
+  // excludes the largest positive visit so a lone jackpot cannot set its own
+  // cap. Repeated high-profit visits can raise the cap naturally.
+  function profitAdjustment(profits) {
+    const positive = profits.filter(p => p > 0).sort((a, b) => a - b);
+    const baseline = median(positive.slice(0, -1));
+    const cap = Math.max(30000, Math.round((baseline || 0) * 3));
+    const adjusted = profits.map(p => Math.min(p, cap));
+    return {
+      adjusted,
+      cap,
+      baseline,
+      adjustedCount: profits.filter(p => p > cap).length,
+      average: mean(adjusted),
+      positiveCount: positive.length
+    };
+  }
+
   // Frequency = distinct surviving category-entry events (not number of products).
   // A removal consumes the latest surviving quantities, without counting as a use.
   // For older aggregate-only records the number of registrations is unknown: one
@@ -231,12 +252,23 @@
     const history = visitHistory(store, source, dwellRecords);
     const { events, recordedVisits } = history, n = events.length;
     const profits = events.map(e => e.profit);
-    const stable = median(profits);
+    const adjustment = profitAdjustment(profits);
+    const { cap, adjustedCount, positiveCount, adjusted } = adjustment;
+    const stable = adjustment.average;
     const successRate = n ? events.filter(e => e.success).length / n : 0;
     const recent = events.slice(-5), earlier = events.slice(-10, -5);
     const recentRate = recent.length ? recent.filter(e => e.success).length / recent.length : 0;
-    const recentMedian = median(recent.map(e => e.profit));
-    const mad = stable === null ? null : median(profits.map(p => Math.abs(p - stable)));
+    // Use the same all-history cap for both five-visit windows, so trends
+    // compare like for like rather than rewarding an isolated recent jackpot.
+    const recentAverage = mean(adjusted.slice(-5));
+    const positiveAdjusted = adjusted.filter(p => p > 0);
+    const positiveMean = mean(positiveAdjusted);
+    const dispersion = positiveMean === null ? null : mean(positiveAdjusted.map(p => Math.abs(p - positiveMean)));
+    // Failed visits already affect both success rate and profit per visit.
+    // Measure variability among profitable visits and require repetition
+    // before awarding full consistency points (one lucky visit is not stable).
+    const consistency = positiveMean > 0
+      ? clamp(1 - dispersion / positiveMean) * clamp(positiveCount / 3) : 0;
     let streak = 0;
     const last = events[n - 1];
     if (last) {
@@ -249,8 +281,8 @@
     const points = {
       success: 30 * successRate,
       typical: 30 * clamp((stable || 0) / 10000),
-      consistency: stable > 0 ? 15 * clamp(1 - mad / stable) : 0,
-      recent: 7.5 * recentRate + 7.5 * clamp((recentMedian || 0) / 10000),
+      consistency: 15 * consistency,
+      recent: 7.5 * recentRate + 7.5 * clamp((recentAverage || 0) / 10000),
       streak: n && !history.uncertainDays ? 10 * (last.success ? 1 : clamp(1 - streak / 5)) : 0
     };
     let score = Math.round(Object.values(points).reduce((a, b) => a + b, 0));
@@ -259,6 +291,9 @@
     if (stable < 5000 || successRate < 0.6) score = Math.min(score, 69);
     if (stable < 10000 || successRate < 0.8 || n < 10) score = Math.min(score, 84);
     if (provisional) score = Math.min(score, 69);
+    // One profitable visit does not prove repeatability, even after clipping.
+    if (positiveCount < 2) score = Math.min(score, 39);
+    if (positiveCount === 1 && adjustedCount > 0 && successRate < 0.3) score = Math.min(score, 24);
     const rank = reliable ? ranks.find(([min]) => score >= min) : null;
     const boom = events.filter(e => e.profit >= 50000);
     const high = events.filter(e => e.profit >= 30000);
@@ -267,15 +302,15 @@
       maxProfit >= 50000 ? "🔥 爆益" : maxProfit >= 30000 ? "💰 高利益" : "";
     let trend = "";
     if (recent.length === 5 && earlier.length === 5 && coverage >= 0.9 && !history.uncertainDays) {
-      const pastMedian = median(earlier.map(e => e.profit));
+      const pastAverage = mean(adjusted.slice(-10, -5));
       const pastRate = earlier.filter(e => e.success).length / 5;
-      if (recentMedian - pastMedian >= 2000 && recentRate >= pastRate ||
-          recentRate - pastRate >= .2 - 1e-9 && recentMedian >= pastMedian) trend = "📈 好調";
-      if (pastMedian - recentMedian >= 2000 && recentRate <= pastRate ||
-          pastRate - recentRate >= .2 - 1e-9 && recentMedian <= pastMedian) trend = "📉 不調";
+      if (recentAverage - pastAverage >= 2000 && recentRate >= pastRate ||
+          recentRate - pastRate >= .2 - 1e-9 && recentAverage >= pastAverage) trend = "📈 好調";
+      if (pastAverage - recentAverage >= 2000 && recentRate <= pastRate ||
+          pastRate - recentRate >= .2 - 1e-9 && recentAverage <= pastAverage) trend = "📉 不調";
     }
     return {
-      ...history, stable, successRate, recentMedian, recentRate, mad, streak,
+      ...history, stable, successRate, recentAverage, recentRate, dispersion, cap, adjustedCount, positiveCount, streak,
       successfulStreak: !!last?.success, coverage, reliable, provisional,
       score: reliable ? score : null, rank: rank?.[1] || "",
       label: rank ? rank[1] + "｜" + rank[2] : "評価保留｜データ不足",
@@ -302,5 +337,5 @@
     }
     return new Map(stores.map(s => [String(s.id), evaluate(s, grouped.get(String(s.id)) || [], dwells.get(String(s.id)) || [])]));
   }
-  root.SedoriStoreInsights = { categoryHistory, visitHistory, evaluate, evaluateAll, median };
+  root.SedoriStoreInsights = { categoryHistory, visitHistory, evaluate, evaluateAll, median, profitAdjustment };
 })(globalThis);
