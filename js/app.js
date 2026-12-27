@@ -535,10 +535,10 @@ function renderStoreTrendDetail(e, storeId) {
   </details>`;
 }
 
-function renderStoreInsightBadges(e, storeId) {
+function renderStoreInsightBadges(e, storeId, includeTrend = true) {
   const badges = [
     e.jackpot ? `<span class="insightBadge insightJackpot">${e.jackpot}実績 · ${Math.round(e.maxProfit).toLocaleString()}円</span>` : "",
-    renderStoreTrendDetail(e, storeId),
+    includeTrend ? renderStoreTrendDetail(e, storeId) : "",
     e.coverage >= .9 && !e.uncertainDays && e.streak >= 3 ? `<span class="insightBadge ${e.successfulStreak ? "insightUp" : "insightDown"}">${e.streak}回連続${e.successfulStreak ? "成功" : "未成功"}</span>` : ""
   ].filter(Boolean).join("");
   return badges ? `<div class="insightBadges">${badges}</div>` : "";
@@ -601,23 +601,44 @@ function renderStoreInsightSummary(e, detail = false, storeId = "") {
   </div>`;
 }
 
+// The compact card's extra information is a view-only disclosure. The
+// main actions, score breakdown and trend reason remain directly accessible.
+function setCompactStoreDetailsOpen(card, open) {
+  const panel = card && card.querySelector(".compactStoreDetails");
+  const button = card && card.querySelector(".compactDetailToggle");
+  if (!panel || !button) return;
+  panel.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+}
+
+function toggleCompactStoreDetails(button) {
+  const card = button.closest(".compactCardSlim");
+  if (!card) return;
+  const panel = card.querySelector(".compactStoreDetails");
+  if (panel) setCompactStoreDetailsOpen(card, panel.hidden);
+}
+
 function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedClass, staleClass) {
-  const expectedHighClass = ""; // raw expected value remains visible, but no priority highlight
-  const compactBadges = [
-    `<span class="badge">${escapeHtml(s.pref || "未設定")}</span>`,
-    typeof dist === "number" ? `<span class="badge near">📍 ${dist.toFixed(1)}km</span>` : ``,
-    s.mapUrl ? `<span class="badge map">🗺 MAPあり</span>` : ``,
-    hasCoords(s) ? `<span class="badge">📡 座標あり</span>` : ``,
-    `<span class="badge freq">補充頻度 ${formatRestockDays(m.freq)}</span>`
-  ].filter(Boolean).join("");
+  const e = evalData;
+  const yen = v => v === null ? "—" : `${Math.round(v).toLocaleString()}円`;
+  const confidence = e.score === null ? "評価保留" : e.provisional ? "暫定評価" :
+    e.events.length >= 10 && e.coverage >= .9 ? "信頼度：高" : "通常評価";
+  const status = getStoreBusinessStatus(s);
+  const shortStatus = ({
+    open: `営業中 〜${s.closeTime || ""}`,
+    before_open: `開店前 ${s.openTime || ""}`,
+    closed: `閉店済 ${s.closeTime || ""}`,
+    closing_soon: `閉店まで${status.remainingMinutes}分`,
+    regular_closed: "定休日",
+    unknown: "営業時間未設定"
+  })[status.code] || status.label;
+  const panelId = `compact-store-details-${idx}`;
 
   return `
-    <div class="item compactCard ${expectedClass} ${staleClass}">
-      <div class="storeCardTopLine">
-        <div class="evalLabel ${evalData.class}">
-          ${evalData.label}
-        </div>
-
+    <div class="item compactCard compactCardSlim ${expectedClass} ${staleClass}">
+      <div class="storeCardTopLine compactTopLine">
+        <div class="evalLabel ${e.class}">${e.label}</div>
+        ${renderStoreTrendDetail(e, s.id)}
         <button
           type="button"
           class="storeMiniMemoBtn ${getStoreMiniMemo(s.id) ? "hasMemo" : "isEmpty"}"
@@ -628,49 +649,57 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
           <span class="storeMiniMemoScroll">${escapeHtml(getStoreMiniMemo(s.id) || "ミニメモ")}</span>
         </button>
       </div>
-
-      ${renderStoreInsightBadges(evalData, s.id)}
+      ${renderStoreInsightBadges(e, s.id, false)}
       <div class="name">${escapeHtml(s.name)}</div>
-      ${renderStoreInsightSummary(evalData, false, s.id)}
-
-      <div class="mt8">
-        ${compactBadges}
-      </div>
-
-      ${renderBusinessInfoHtml(s)}
-
-      ${s.memo ? `
-        <div class="mini mt6">
-          📝 ${escapeHtml(s.memo)}
+      <div class="storeInsightSummary mini compactMetrics">
+        <strong>安定利益：${yen(e.stable)}</strong>
+        ${renderStoreScoreDetail(e, s.id, confidence)}
+        <div class="compactMetricSecond">
+          <span class="${rateClass}">成功率 ${m.rate.toFixed(1)}%</span>
+          <span>成功 ${m.success}回 / 訪問 ${m.visits}回</span>
         </div>
-      ` : ``}
-
-      <div class="mini compactMainRow">
-        <span>期待値 <span class="mainExpected ${expectedHighClass}">${Math.round(m.expected).toLocaleString()}円</span></span>
-        <span class="${rateClass}">成功率 ${m.rate.toFixed(1)}%</span>
-        <span>利益 <span class="mainProfit">${m.profit.toLocaleString()}円</span></span>
+      </div>
+      <div class="compactStoreStatus mini">
+        ${typeof dist === "number" ? `<span class="compactDistance">📍 ${dist.toFixed(1)}km</span>` : ""}
+        <span class="compactBusiness ${status.className}" title="${escapeHtml(status.label)}">${escapeHtml(shortStatus)}</span>
+        <span class="compactRestock">補充 ${escapeHtml(formatRestockDays(m.freq))}</span>
       </div>
 
-      <div class="mini compactSubRow">
-        <span>訪問 ${m.visits}回</span>
-        <span>成功 ${m.success}回</span>
-        <span>個数 ${m.items}個</span>
-      </div>
-
-      ${renderStoreDwellInfo(s.id)}
-      <div class="row2 mt10 storeDwellActionRow">
+      <div class="row2 storeDwellActionRow compactActionRow">
         ${renderTodayToggleButton(idx, s.today)}
         ${renderStoreExitButton(idx, s.id)}
       </div>
-
-      <div class="row2 mt8">
+      <div class="row2 compactActionRow">
         <button ${makeButtonStyle("#dff7e8", "#129b52")} onclick="visit(${idx})">訪問＋</button>
         <button ${makeButtonStyle("#e7f0ff", "#2563eb")} onclick="itemsPlus(${idx})">仕入れ＋</button>
       </div>
-
-      <div class="row2 mt8">
+      <div class="row3 compactActionRow compactTools">
         <button ${makeButtonStyle("#eef1f7", "#1f2340")} onclick="navigateToStore(${idx})">ナビ</button>
         <button ${makeButtonStyle("#eef1f7", "#1f2340")} onclick="editStore(${idx})">設定</button>
+        <button type="button" class="compactDetailToggle" aria-expanded="false" aria-controls="${panelId}" onclick="toggleCompactStoreDetails(this)">詳細</button>
+      </div>
+      <div id="${panelId}" class="compactStoreDetails" data-store-id="${escapeHtml(s.id)}" hidden>
+        <div class="compactDetailStats mini">
+          <span>期待値 <b class="mainExpected">${Math.round(m.expected).toLocaleString()}円</b></span>
+          <span>利益 <b class="mainProfit">${m.profit.toLocaleString()}円</b></span>
+          <span>個数 ${m.items}個</span>
+        </div>
+        <div class="mini compactDetailHistory">
+          <span>${escapeHtml(confidence)}</span>
+          <span>判定履歴 ${e.events.length}/${e.recordedVisits}訪問</span>
+        </div>
+        ${e.adjustedCount > 0 ? `<div class="mini insightProfitText">評価のみ爆益補正：上限 ${yen(e.cap)} · ${e.adjustedCount}回</div>` : ""}
+        ${e.highCount ? `<div class="mini insightProfitText">最高 ${yen(e.maxProfit)} · 5万円以上 ${e.boomCount}回${e.lastBoomDate ? "（最終 " + escapeHtml(e.lastBoomDate) + "）" : " · 3万円以上 " + e.highCount + "回（最終 " + escapeHtml(e.lastHighDate) + "）"}</div>` : ""}
+        ${e.uncertainDays ? `<div class="mini insightUncertain">訪問別に区別できない記録 ${e.uncertainDays}日${e.dailyPeak >= 30000 ? " · 日別参考最大 " + yen(e.dailyPeak) : ""}</div>` : ""}
+        <div class="compactDetailBadges">
+          <span class="badge">${escapeHtml(s.pref || "未設定")}</span>
+          ${s.mapUrl ? '<span class="badge map">🗺 MAPあり</span>' : ""}
+          ${hasCoords(s) ? '<span class="badge">📡 座標あり</span>' : ""}
+        </div>
+        ${renderBusinessInfoHtml(s)}
+        ${s.memo ? `<div class="mini">📝 ${escapeHtml(s.memo)}</div>` : ""}
+        ${s.address ? `<div class="mini">📍 ${escapeHtml(s.address)}</div>` : ""}
+        ${renderStoreDwellInfo(s.id)}
       </div>
     </div>
   `;
@@ -1282,18 +1311,26 @@ function render() {
   });
 
   if (signature !== lastListRenderSignature) {
-    // Preserve an expanded trend explanation when location or records refresh
-    // the list; never require a storage change just to open a badge.
+    // Preserve open explanations and compact details when the list refreshes.
+    // Disclosure state is only UI state; it does not modify stored records.
     const panelSelectors = ["details.insightTrendDetails", "details.insightScoreDetails"];
     const openPanels = panelSelectors.map(selector => new Set(Array.from(
       wrap.querySelectorAll(selector + "[open]"), el => el.dataset.storeId
     )));
+    const openCompactDetails = new Set(Array.from(
+      wrap.querySelectorAll(".compactStoreDetails:not([hidden])"), el => el.dataset.storeId
+    ));
     wrap.innerHTML = list.length
       ? list.map(s => renderStoreCard(s, s._idx)).join("")
       : `<div class="mini">${nearbyMode ? "近くの店舗は見つかりませんでした。" : "該当する店舗がありません。"}</div>`;
     panelSelectors.forEach((selector, i) => wrap.querySelectorAll(selector).forEach(el => {
       if (openPanels[i].has(el.dataset.storeId)) el.open = true;
     }));
+    wrap.querySelectorAll(".compactStoreDetails").forEach(panel => {
+      if (openCompactDetails.has(panel.dataset.storeId)) {
+        setCompactStoreDetailsOpen(panel.closest(".compactCardSlim"), true);
+      }
+    });
     lastListRenderSignature = signature;
   }
 
