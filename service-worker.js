@@ -1,13 +1,17 @@
-const CACHE_NAME = "sedori-v195-ai-tables-dataquality";
+const CACHE_NAME = "sedori-v196-store-insights";
 
 const STATIC_URLS = [
   "./",
   "./index.html",
   "./report.html",
   "./manifest.json",
-  "./css/style.css?v=aichat4",
-  "./js/app.js?v=routesearch2",
-  "./js/report.js?v=aichat4",
+  "./css/style.css?v=store-insights1",
+  "./js/app.js?v=store-insights1",
+  "./js/report.js?v=store-insights1",
+  "./js/store-insights.js?v=1",
+  "./js/utils.js?v=store-insights1",
+  "./js/storage.js?v=store-insights1",
+  "./js/features.js?v=store-insights1",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
