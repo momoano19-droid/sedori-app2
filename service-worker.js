@@ -1,4 +1,4 @@
-const CACHE_NAME = "sedori-v200-store-compact";
+const CACHE_NAME = "sedori-v201-sale-year-sync";
 
 const STATIC_URLS = [
   "./",
