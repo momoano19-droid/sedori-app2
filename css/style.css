@@ -6206,3 +6206,23 @@ button {
 #qtyEstimatePanel > div {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* Stability assessment is independent from raw expected value / jackpot. */
+.storeCardTopLine{flex-wrap:wrap; gap:6px;}
+.storeCardTopLine .evalLabel{min-height:28px; font-size:13px; white-space:nowrap;}
+.eval-ss{background:#d1fae5;color:#065f46;}
+.eval-s{background:#e8f8ee;color:#166534;}
+.eval-a{background:#dbeafe;color:#1d4ed8;}
+.eval-c{background:#ffedd5;color:#9a3412;}
+.storeStableStrong{border-color:#9ed9b7;background:linear-gradient(180deg,#fff,#f3fcf6);}
+.storeStableGood{border-color:#bfdbfe;}
+.insightBadges{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 7px;}
+.insightBadge{display:inline-flex;align-items:center;border-radius:8px;padding:4px 8px;font-size:12px;font-weight:800;line-height:1.3;}
+.insightJackpot{background:#fef3c7;color:#92400e;}
+.insightUp{background:#dcfce7;color:#166534;}
+.insightDown{background:#fff1f2;color:#b91c1c;}
+.storeInsightSummary{display:flex;flex-wrap:wrap;gap:4px 9px;align-items:baseline;padding:7px 8px;margin:6px 0 8px;background:#f1f5f9;border-radius:8px;line-height:1.45;font-size:12px;}
+.storeInsightSummary strong{color:#174b37;font-size:13px;}
+.storeInsightSummary .insightProfitText,.storeInsightSummary .insightUncertain{flex-basis:100%;overflow-wrap:anywhere;}
+.insightProfitText{color:#92400e;}
+.insightUncertain{color:#64748b;}
