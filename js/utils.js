@@ -442,25 +442,7 @@ function getCategoryHistory() {
     return categoryHistoryCache;
   }
 
-  const freq = {};
-
-  stores.forEach(s => {
-    Object.entries(s.categoryCounts || {}).forEach(([cat, qty]) => {
-      if (!cat) return;
-      freq[cat] = (freq[cat] || 0) + Number(qty || 0);
-    });
-  });
-
-  logs.forEach(l => {
-    if (l.category) {
-      freq[l.category] = (freq[l.category] || 0) + Math.max(1, Math.abs(Number(l.delta || 0)));
-    }
-  });
-
-  categoryHistoryCache = Object.entries(freq)
-    .sort((a, b) => b[1] - a[1])
-    .map(([cat]) => cat)
-    .slice(0, 12);
+  categoryHistoryCache = SedoriStoreInsights.categoryHistory(stores, logs, 10);
 
   categoryHistoryDirty = false;
   return categoryHistoryCache;
@@ -496,6 +478,8 @@ function getFilterValues() {
 }
 
 function getSortLabel(sortType) {
+  if (sortType === "stable") return "安定優良順";
+  if (sortType === "jackpot") return "爆益実績順";
   if (sortType === "rate") return "成功率順";
   if (sortType === "avgProfit") return "平均利益順";
   if (sortType === "visits") return "訪問回数順";
@@ -637,24 +621,8 @@ function getNoSuccessStreak(storeId) {
   return Math.min(streak, maxVisits);
 }
 
-function getStoreEvaluationLabel(m) {
-  const visits = m.visits;
-  const expected = m.expected;
-  const rate = m.rate;
-
-  if (visits < 3) {
-    return { label: "🆕 未評価", class: "eval-new" };
-  }
-
-  if (expected >= 3000) {
-    return { label: "🔥 行くべき店舗", class: "eval-good" };
-  }
-
-  if (rate >= 30) {
-    return { label: "⚠️ 様子見店舗", class: "eval-mid" };
-  }
-
-  return { label: "❌ スキップ推奨", class: "eval-bad" };
+function getStoreEvaluationLabel(store) {
+  return SedoriStoreInsights.evaluate(store, logs, [...loadStoreDwellHistory(), loadActiveStoreDwell()]);
 }
 
 function getStoreProfitFromLogs(storeId) {

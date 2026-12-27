@@ -168,6 +168,7 @@ function normalizeTodayRouteOrder(v) {
 function normalizeLog(x) {
   return {
     ...(x?.purchaseEstimate && typeof x.purchaseEstimate === "object" ? {purchaseEstimate: x.purchaseEstimate} : {}),
+    ...(x?.visitId ? { visitId: String(x.visitId) } : {}),
     id: String(x?.id || ""),
     date: String(x?.date || "").trim(),
     storeId: String(x?.storeId || "").trim(),

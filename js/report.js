@@ -203,6 +203,8 @@ function ensureLogId() {
 function normalizeLog(log) {
   return {
     ...(log?.purchaseEstimate && typeof log.purchaseEstimate === "object" ? {purchaseEstimate: log.purchaseEstimate} : {}),
+    ...(log?.visitId ? { visitId: String(log.visitId) } : {}),
+    createdAt: String(log?.createdAt || ""),
     id: String(log?.id || ensureLogId()),
     storeId: String(log?.storeId || ""),
     type: String(log?.type || ""),
@@ -241,35 +243,8 @@ function getReportRecordStore() {
   return stores.find(s => String(s.id || "") === String(reportRecordModalState?.storeId || ""));
 }
 
-function getReportRecordCategoryHistory(storeId = "") {
-  const stores = loadStores();
-  const logs = loadLogs();
-  const set = new Set();
-
-  const addCat = value => {
-    const cat = String(value || "").trim();
-    if (cat) set.add(cat);
-  };
-
-  const selectedStore = stores.find(s => String(s.id || "") === String(storeId || ""));
-  if (selectedStore) {
-    addCat(selectedStore.defaultCategory);
-    Object.keys(selectedStore.categoryCounts || {}).forEach(addCat);
-  }
-
-  stores.forEach(store => {
-    addCat(store.defaultCategory);
-    Object.keys(store.categoryCounts || {}).forEach(addCat);
-  });
-
-  logs.forEach(log => {
-    if (log.type === "category") addCat(log.category);
-  });
-
-  const list = [...set];
-  list.sort((a, b) => String(a).localeCompare(String(b), "ja"));
-
-  return list.slice(0, 40);
+function getReportRecordCategoryHistory() {
+  return SedoriStoreInsights.categoryHistory(loadStores(), loadLogs(), 10);
 }
 
 function refreshReportRecordAvailableCategories() {
@@ -1028,11 +1003,13 @@ function addCalendarRecordToStoreAndLogs(dayStr, payload) {
   const categoryMap = payload.categoryMap || {};
   const note = "カレンダーから追加";
 
+  const visitId = visit ? ensureLogId() : "";
   if (visit) {
     logs.push(normalizeLog({
       id: ensureLogId(),
       storeId,
       type: "visit",
+      visitId,
       delta: 1,
       date: dayStr,
       note
@@ -1046,6 +1023,7 @@ function addCalendarRecordToStoreAndLogs(dayStr, payload) {
       id: ensureLogId(),
       storeId,
       type: "success",
+      visitId,
       delta: 1,
       date: dayStr,
       note
@@ -1063,6 +1041,7 @@ function addCalendarRecordToStoreAndLogs(dayStr, payload) {
       id: ensureLogId(),
       storeId,
       type: "items",
+      visitId,
       delta: items,
       date: dayStr,
       note
@@ -1103,6 +1082,7 @@ function addCalendarRecordToStoreAndLogs(dayStr, payload) {
       id: ensureLogId(),
       storeId,
       type: "profit",
+      visitId,
       delta: profit,
       date: dayStr,
       note

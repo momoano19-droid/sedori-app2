@@ -411,13 +411,14 @@ function syncTodayRouteVisitedIds() {
 function buildFilteredStoreList() {
   const { q, prefFilter, minExpected, minRate, sortType } = getFilterValues();
 
+  const insights = SedoriStoreInsights.evaluateAll(stores, logs, [...loadStoreDwellHistory(), loadActiveStoreDwell()]);
   let list = stores.map((s, idx) => {
     const m = getMetrics(s);
     let dist = null;
     if (window.lastPos && hasCoords(s)) {
       dist = distanceKm(window.lastPos.lat, window.lastPos.lng, s.lat, s.lng);
     }
-    return { ...s, _idx: idx, _m: m, _dist: dist };
+    return { ...s, _idx: idx, _m: m, _dist: dist, _insight: insights.get(String(s.id)) };
   });
 
   list = list
@@ -435,6 +436,15 @@ function buildFilteredStoreList() {
   }
 
   list.sort((a, b) => {
+    if (sortType === "stable") {
+      return (b._insight.score ?? -1) - (a._insight.score ?? -1) ||
+        (b._insight.stable ?? -Infinity) - (a._insight.stable ?? -Infinity) ||
+        b._insight.events.length - a._insight.events.length;
+    }
+    if (sortType === "jackpot") {
+      return (b._insight.maxProfit ?? -Infinity) - (a._insight.maxProfit ?? -Infinity) ||
+        b._insight.boomCount - a._insight.boomCount;
+    }
     if (sortType === "rate") return b._m.rate - a._m.rate;
     if (sortType === "avgProfit") return b._m.avgProfit - a._m.avgProfit;
     if (sortType === "visits") return b._m.visits - a._m.visits;
@@ -484,8 +494,32 @@ function updateLayoutButtons() {
   }
 }
 
+function renderStoreInsightBadges(e) {
+  const badges = [
+    e.jackpot ? `<span class="insightBadge insightJackpot">${e.jackpot}実績 · ${Math.round(e.maxProfit).toLocaleString()}円</span>` : "",
+    e.trend ? `<span class="insightBadge ${e.trend.includes("好調") ? "insightUp" : "insightDown"}">${e.trend}</span>` : "",
+    e.coverage >= .9 && !e.uncertainDays && e.streak >= 3 ? `<span class="insightBadge ${e.successfulStreak ? "insightUp" : "insightDown"}">${e.streak}回連続${e.successfulStreak ? "成功" : "未成功"}</span>` : ""
+  ].filter(Boolean).join("");
+  return badges ? `<div class="insightBadges">${badges}</div>` : "";
+}
+
+function renderStoreInsightSummary(e, detail = false) {
+  const confidence = e.score === null ? "評価保留" : e.provisional ? "暫定評価" :
+    e.events.length >= 10 && e.coverage >= .9 ? "信頼度：高" : "通常評価";
+  const yen = v => v === null ? "—" : `${Math.round(v).toLocaleString()}円`;
+  return `<div class="storeInsightSummary mini">
+    <strong>安定利益：${yen(e.stable)}</strong>
+    <span>${e.score === null ? "" : e.score + "点 · "}${confidence}</span>
+    <span>判定履歴 ${e.events.length}/${e.recordedVisits}訪問</span>
+    ${detail && e.events.length ? `<span>直近${Math.min(5, e.events.length)}回の中央値：${yen(e.recentMedian)} / 成功率：${e.events.length ? (e.recentRate * 100).toFixed(0) + "%" : "—"}</span>
+      <span>利益のばらつき（中央値からの偏差）：${yen(e.mad)}</span>` : ""}
+    ${e.highCount ? `<span class="insightProfitText">最高 ${yen(e.maxProfit)} · 5万円以上 ${e.boomCount}回${e.lastBoomDate ? "（最終 " + escapeHtml(e.lastBoomDate) + "）" : " · 3万円以上 " + e.highCount + "回（最終 " + escapeHtml(e.lastHighDate) + "）"}</span>` : ""}
+    ${e.uncertainDays ? `<span class="insightUncertain">訪問別に区別できない記録 ${e.uncertainDays}日${e.dailyPeak >= 30000 ? " · 日別参考最大 " + yen(e.dailyPeak) : ""}</span>` : ""}
+  </div>`;
+}
+
 function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedClass, staleClass) {
-  const expectedHighClass = m.expected >= 10000 ? "high" : "";
+  const expectedHighClass = ""; // raw expected value remains visible, but no priority highlight
   const compactBadges = [
     `<span class="badge">${escapeHtml(s.pref || "未設定")}</span>`,
     typeof dist === "number" ? `<span class="badge near">📍 ${dist.toFixed(1)}km</span>` : ``,
@@ -512,7 +546,9 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
         </button>
       </div>
 
+      ${renderStoreInsightBadges(evalData)}
       <div class="name">${escapeHtml(s.name)}</div>
+      ${renderStoreInsightSummary(evalData)}
 
       <div class="mt8">
         ${compactBadges}
@@ -558,8 +594,9 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
 }
 
 function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedClass, staleClass) {
-  const recent = getRecentStats(s.id);
-  const streak = getNoSuccessStreak(s.id);
+  const recentEvents = evalData.events.slice(-3);
+  const recentSuccess = recentEvents.filter(e => e.success).length;
+  const recentRate = recentEvents.length ? recentSuccess / recentEvents.length * 100 : 0;
   const sinceVisitText = formatDaysSinceLastVisit(s.lastVisitDate);
 
   const categorySummary = Object.entries(s.categoryCounts || {})
@@ -585,7 +622,9 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
         </button>
       </div>
 
+      ${renderStoreInsightBadges(evalData)}
       <div class="name">${escapeHtml(s.name)}</div>
+      ${renderStoreInsightSummary(evalData, true)}
 
       <div class="mt8">
         <span class="badge">${escapeHtml(s.pref || "未設定")}</span>
@@ -618,9 +657,8 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
       <div class="detailBox">
         <div class="detailLine">📅 最終訪問：${s.lastVisitDate ? escapeHtml(s.lastVisitDate) : "なし"}</div>
         <div class="detailLine">🕒 最終訪問から：${escapeHtml(sinceVisitText)}</div>
-        <div class="detailLine">📊 直近3回：成功 ${recent.recentSuccess}回 / ${recent.recentVisitCount}訪問（${recent.recentRate.toFixed(1)}%）</div>
+        <div class="detailLine">📊 判定可能な直近3回：成功 ${recentSuccess}回 / ${recentEvents.length}訪問（${recentEvents.length ? recentRate.toFixed(1) + "%" : "—"}）</div>
         <div class="detailLine">💰 訪問あたり期待値：${Math.round(m.expected).toLocaleString()}円</div>
-        ${streak >= 3 ? `<div class="detailLine detailWarn">⚠️ ${streak}回連続成功なし</div>` : ``}
       </div>
 
       ${renderStoreDwellInfo(s.id)}
@@ -654,9 +692,9 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
 
 function renderStoreCard(s, idx) {
   const m = getMetrics(s);
-  const evalData = getStoreEvaluationLabel(m);
+  const evalData = s._insight || getStoreEvaluationLabel(s);
   const rateClass = getRateClass(m.rate);
-  const expectedClass = getExpectedCardClass(m.expected);
+  const expectedClass = evalData.rank === "SS" || evalData.rank === "S" ? "storeStableStrong" : evalData.rank === "A" ? "storeStableGood" : "";
   const staleClass = getStaleCardClass(s.lastVisitDate);
 
   let dist = null;
@@ -1127,6 +1165,10 @@ function render() {
   const filterValues = getFilterValues();
   const signature = JSON.stringify({
     ids: list.map(s => s.id),
+    insightState: list.map(s => {
+      const { events, points, ...summary } = s._insight;
+      return [s.id, summary, events.length, events.slice(-3).map(e => e.success), s.visits, s.buyDays, s.items, s.categoryCounts];
+    }),
     activeStoreDwell: typeof loadActiveStoreDwell === "function" ? loadActiveStoreDwell() : null,
     storeDwellHistoryCount: typeof loadStoreDwellHistory === "function" ? loadStoreDwellHistory().length : 0,
     q: filterValues.q,
@@ -1194,7 +1236,7 @@ const helpData = [
   { title: "🚀 はじめての方｜基本の5ステップ", content: "<ol><li><b>店舗を登録</b>：店舗名・都道府県・住所・GoogleマップURLを入力。</li><li><b>行く店舗を選ぶ</b>：店舗カードの「今日行く」をチェック。</li><li><b>店舗を訪問</b>：入店・退店を記録し、必要に応じて「訪問＋」を利用。</li><li><b>仕入れを記録</b>：「個数＋」から個数・カテゴリ・見込み利益を登録。</li><li><b>振り返る</b>：レポートのカレンダーや店舗分析・AI分析を見る。</li></ol><p class=\"guideTip\">最初からすべての機能を使う必要はありません。まずは「店舗登録→訪問→個数＋」から始めましょう。</p>" },
   { title: "🏪 店舗登録と設定", content: "<p><b>店舗追加</b>から店舗名・都道府県・住所・GoogleマップURLを入力します。住所だけでも登録できますが、地図やナビを使うなら位置情報の取得状態を確認しましょう。</p><p>登録後は<b>「設定」</b>から営業時間・定休日・メモなどを管理できます。座標がない店舗は地図に表示されない場合があるため、住所・URLを確認し、必要に応じて「座標一括再取得」を試してください。</p><p class=\"guideTip\">GoogleマップURLは店舗の場所を開いて共有したリンクを利用すると便利です。</p>" },
   { title: "🏷️ 店舗カードの見方", content: "<p>店舗カードには、都道府県・距離・MAP情報・営業時間・定休日・営業状況・最終訪問・補充頻度などが表示されます（設定や取得状況によって一部は非表示）。</p><ul><li><b>営業中／開店前／まもなく閉店／閉店済み／定休日</b>：登録した営業時間や定休日に基づく目安。</li><li><b>MAPあり／座標あり</b>：地図や位置情報を使えるかの目安。</li><li><b>補充頻度</b>：過去の記録から次に訪問する時期を考える参考。</li><li><b>ミニメモ</b>：狙う商品や注意点を残せます。</li></ul><p class=\"guideTip\">営業時間は店舗側の急な変更まで保証するものではありません。遠征前には公式情報も確認しましょう。</p>" },
-  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">訪問回数が少ない店舗の数字は大きく変動します。期待値だけでなく成功率・訪問数・滞在時間を合わせて判断しましょう。</p>" },
+  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">安定利益は仕入れなし（0円）を含む訪問利益の中央値です。安定評価は成功率30点・安定利益30点・ばらつき15点・直近5回15点・連続未成功10点で算出し、単発の爆益は別表示します。3回未満または判定できる訪問が70%未満は評価保留。過去の同日複数訪問で利益を区別できない記録は評価対象外です。「安定優良順」「爆益実績順」で並べ替えられます。</p>" },
   { title: "👣 訪問＋・入店・退店の使い分け", content: "<p><b>「訪問＋」</b>は訪問回数などの実績を記録する操作です。<b>入店・退店</b>は実際の滞在時間を計測する操作です。役割が異なるので、店舗カードの表示に沿って使ってください。</p><ol><li>入店時に入店記録を開始。</li><li>退店時に退店を記録し、滞在時間を確定。</li><li>仕入れできたら「個数＋」で内容を登録。</li></ol><p>入店・退店時刻は記録され、レポートで店舗別の滞在履歴を確認できます。短いテスト滞在も履歴に残るため、実績分析に混ぜないよう注意しましょう。</p>" },
   { title: "🛒 個数＋・カテゴリ・見込み利益", content: "<p>「個数＋」では<b>合計個数・カテゴリごとの個数・見込み利益</b>をまとめて入力します。</p><p><b>例：</b>ベビー用品1個、家電2個、合計3個、見込み利益5,000円。</p><p>よく使うカテゴリは履歴から選択でき、新しいカテゴリも追加できます。利益の金額ボタンは押した分だけ加算されるため、登録前に合計を確認しましょう。</p><p class=\"guideTip\">合計個数とカテゴリ別の個数が一致しているか確認してください。見込み利益は販売前の予測であり、売上確定額ではありません。</p>" },
   { title: "⏱️ 仕入れと入退店の自動紐付け", content: "<p>入退店記録と仕入れを<b>訪問単位</b>で結び付け、時間効率を分析する仕組みです。</p><ul><li><b>入店中</b>の「個数＋」：現在の訪問に紐付け。</li><li><b>退店後15分以内</b>の「個数＋」：同じ店舗の直前の訪問に自動紐付け。</li><li><b>15分を超えた場合</b>：対象の訪問を選択して紐付け。</li><li><b>再入店</b>：新しい訪問として扱います。</li></ul><p>過去の記録は日時が近くても、確定できないものを勝手に利益時給へ加算しません。「照合候補」は確認用であり、確定済みの紐付けとは異なります。</p>" },

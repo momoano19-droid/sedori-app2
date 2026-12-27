@@ -2079,6 +2079,7 @@ function visit(i) {
   }
 
   addLog(s.id, "visit", 1);
+  logs[logs.length - 1].visitId = String(loadActiveStoreDwell()?.id || "");
 
   checkAndCountCompletedRoute();
 
@@ -2206,6 +2207,7 @@ function itemsPlus(i) {
     if (s.buyDays > s.visits) s.visits = s.buyDays;
     s.lastVisitDate = tokyoDateStr();
 
+    const purchaseLogStart = logs.length;
     addLog(s.id, "success", 1);
     if(result.items){
       for(const item of result.items){
@@ -2236,6 +2238,11 @@ function itemsPlus(i) {
     if (profit > 0) {
       s.profit += profit;
       addLog(s.id, "profit", profit);
+    }
+
+    // Mark visit-linked logs; totals and existing log ordering are unchanged.
+    if (purchaseDwellLink?.id) {
+      for (const log of logs.slice(purchaseLogStart)) log.visitId = String(purchaseDwellLink.id);
     }
 
     attachPurchaseToDwell(purchaseDwellLink, s.id, {
@@ -2818,7 +2825,7 @@ function openQtyCategoryModal({ history = [], defaultCategory = "", allowEstimat
   qtyPhotoGeneration++;qtyPhotos=[];qtyPhotoBusy=false;renderQtyPhotos();
 
   let categories = [...history];
-  if (defaultCategory && !categories.includes(defaultCategory)) {
+  if (!allowEstimate && defaultCategory && !categories.includes(defaultCategory)) {
     categories.unshift(defaultCategory);
   }
   if (!categories.length) {
@@ -3281,6 +3288,7 @@ function saveProfitEditModal() {
   s.profit = next;
   if (diff !== 0) {
     addLog(s.id, "profit", diff);
+    logs[logs.length - 1].note = "店舗累計利益修正";
   }
 
   saveAll();
