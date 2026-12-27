@@ -244,10 +244,46 @@
   }
 
   const ranks = [
-    [85, "SS", "最優先店舗", "eval-ss"], [70, "S", "安定優良店舗", "eval-s"],
-    [55, "A", "行くべき店舗", "eval-a"], [40, "B", "立ち寄り推奨", "eval-mid"],
-    [25, "C", "優先度低め", "eval-c"], [0, "D", "スキップ推奨", "eval-bad"]
+    [80, "SS", "最優先店舗", "eval-ss"], [65, "S", "安定優良店舗", "eval-s"],
+    [50, "A", "行くべき店舗", "eval-a"], [35, "B", "立ち寄り推奨", "eval-mid"],
+    [20, "C", "優先度低め", "eval-c"], [0, "D", "スキップ推奨", "eval-bad"]
   ];
+
+  // Keep the direction and its explanation together: the UI shows these exact
+  // two five-visit windows and the criteria that actually triggered the badge.
+  function compareTrend(events, adjusted, coverage, uncertainDays) {
+    if (events.length < 10 || coverage < 0.9 || uncertainDays) return null;
+    const window = (visits, profits) => ({
+      count: visits.length,
+      successes: visits.filter(e => e.success).length,
+      average: mean(profits),
+      start: visits[0].date,
+      end: visits[visits.length - 1].date
+    });
+    const past = window(events.slice(-10, -5), adjusted.slice(-10, -5));
+    const recent = window(events.slice(-5), adjusted.slice(-5));
+    const profitChange = (adjusted.slice(-5).reduce((sum, p) => sum + p, 0) -
+      adjusted.slice(-10, -5).reduce((sum, p) => sum + p, 0)) / 5;
+    // Both windows contain exactly five visits. Integer percentage points
+    // avoid floating point ambiguity at the 20-point threshold.
+    const rateChange = (recent.successes - past.successes) * 20;
+    const upProfit = profitChange >= 2000 && rateChange >= 0;
+    const upRate = rateChange >= 20 && profitChange >= 0;
+    const downProfit = profitChange <= -2000 && rateChange <= 0;
+    const downRate = rateChange <= -20 && profitChange <= 0;
+    const direction = upProfit || upRate ? "up" : downProfit || downRate ? "down" : "";
+    if (!direction) return null;
+    return {
+      direction,
+      label: direction === "up" ? "📈 好調" : "📉 不調",
+      past,
+      recent,
+      profitChange,
+      rateChange,
+      byProfit: direction === "up" ? upProfit : downProfit,
+      byRate: direction === "up" ? upRate : downRate
+    };
+  }
   function evaluate(store, source, dwellRecords = []) {
     const history = visitHistory(store, source, dwellRecords);
     const { events, recordedVisits } = history, n = events.length;
@@ -256,7 +292,7 @@
     const { cap, adjustedCount, positiveCount, adjusted } = adjustment;
     const stable = adjustment.average;
     const successRate = n ? events.filter(e => e.success).length / n : 0;
-    const recent = events.slice(-5), earlier = events.slice(-10, -5);
+    const recent = events.slice(-5);
     const recentRate = recent.length ? recent.filter(e => e.success).length / recent.length : 0;
     // Use the same all-history cap for both five-visit windows, so trends
     // compare like for like rather than rewarding an isolated recent jackpot.
@@ -286,29 +322,23 @@
       streak: n && !history.uncertainDays ? 10 * (last.success ? 1 : clamp(1 - streak / 5)) : 0
     };
     let score = Math.round(Object.values(points).reduce((a, b) => a + b, 0));
-    // A high average alone can never make a store an A, S or SS.
-    if (stable < 3000 || successRate < 0.5) score = Math.min(score, 54);
-    if (stable < 5000 || successRate < 0.6) score = Math.min(score, 69);
-    if (stable < 10000 || successRate < 0.8 || n < 10) score = Math.min(score, 84);
-    if (provisional) score = Math.min(score, 69);
-    // One profitable visit does not prove repeatability, even after clipping.
-    if (positiveCount < 2) score = Math.min(score, 39);
-    if (positiveCount === 1 && adjustedCount > 0 && successRate < 0.3) score = Math.min(score, 24);
+    // Relax the upper-tier eligibility thresholds, but still require both
+    // repeatable success and adjusted profit; preserve the previous rank caps
+    // for provisional data and a single profitable / jackpot visit.
+    if (stable < 3000 || successRate < 0.4) score = Math.min(score, 49);
+    if (stable < 5000 || successRate < 0.55) score = Math.min(score, 64);
+    if (stable < 8000 || successRate < 0.7 || n < 10) score = Math.min(score, 79);
+    if (provisional) score = Math.min(score, 64);
+    if (positiveCount < 2) score = Math.min(score, 34);
+    if (positiveCount === 1 && adjustedCount > 0 && successRate < 0.3) score = Math.min(score, 19);
     const rank = reliable ? ranks.find(([min]) => score >= min) : null;
     const boom = events.filter(e => e.profit >= 50000);
     const high = events.filter(e => e.profit >= 30000);
     const maxProfit = n ? Math.max(...profits) : null;
     const jackpot = maxProfit >= 200000 ? "💎 特大爆益" : maxProfit >= 100000 ? "👑 超爆益" :
       maxProfit >= 50000 ? "🔥 爆益" : maxProfit >= 30000 ? "💰 高利益" : "";
-    let trend = "";
-    if (recent.length === 5 && earlier.length === 5 && coverage >= 0.9 && !history.uncertainDays) {
-      const pastAverage = mean(adjusted.slice(-10, -5));
-      const pastRate = earlier.filter(e => e.success).length / 5;
-      if (recentAverage - pastAverage >= 2000 && recentRate >= pastRate ||
-          recentRate - pastRate >= .2 - 1e-9 && recentAverage >= pastAverage) trend = "📈 好調";
-      if (pastAverage - recentAverage >= 2000 && recentRate <= pastRate ||
-          pastRate - recentRate >= .2 - 1e-9 && recentAverage <= pastAverage) trend = "📉 不調";
-    }
+    const trendDetail = compareTrend(events, adjusted, coverage, history.uncertainDays);
+    const trend = trendDetail?.label || "";
     return {
       ...history, stable, successRate, recentAverage, recentRate, dispersion, cap, adjustedCount, positiveCount, streak,
       successfulStreak: !!last?.success, coverage, reliable, provisional,
@@ -317,7 +347,7 @@
       class: rank?.[3] || "eval-new", points, maxProfit, jackpot,
       boomCount: boom.length, highCount: high.length,
       lastBoomDate: boom.at(-1)?.date || "", lastHighDate: high.at(-1)?.date || "",
-      trend
+      trend, trendDetail
     };
   }
 

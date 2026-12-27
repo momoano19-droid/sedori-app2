@@ -494,10 +494,51 @@ function updateLayoutButtons() {
   }
 }
 
-function renderStoreInsightBadges(e) {
+function renderStoreTrendDetail(e, storeId) {
+  const t = e.trendDetail;
+  if (!t) return "";
+  const up = t.direction === "up";
+  const yen = value => Math.round(value).toLocaleString("ja-JP") + "円";
+  const dateRange = w => w.start === w.end ? escapeHtml(w.start) :
+    `${escapeHtml(w.start)}〜${escapeHtml(w.end)}`;
+  const successText = w => `${w.successes}/${w.count}回（${Math.round(w.successes / w.count * 100)}%）`;
+  const changeText = (value, suffix) => {
+    if (!value) return `変化なし（0${suffix}）`;
+    return `${value > 0 ? "+" : "−"}${Math.abs(value).toLocaleString("ja-JP")}${suffix}`;
+  };
+  const reason = [
+    t.byProfit ? `安定利益が2,000円以上${up ? "増加し、成功率も維持または上昇" : "減少し、成功率も横ばいまたは低下"}したため。` : "",
+    t.byRate ? `成功率が20ポイント以上${up ? "上昇し、安定利益も維持または増加" : "低下し、安定利益も横ばいまたは減少"}したため。` : ""
+  ].filter(Boolean);
+  return `<details class="insightTrendDetails" data-store-id="${escapeHtml(storeId)}">
+    <summary class="insightBadge ${up ? "insightUp" : "insightDown"}" title="タップして判定理由を確認">${escapeHtml(t.label)}</summary>
+    <div class="insightTrendPanel">
+      <strong class="insightTrendHeading">${up ? "好調" : "不調"}と判定した理由</strong>
+      <table class="insightTrendTable" aria-label="判定可能な直近5回とその前の5回の比較">
+        <thead><tr><th scope="col">項目</th><th scope="col">前の5回</th><th scope="col">直近5回</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">成功率</th><td>${successText(t.past)}</td><td>${successText(t.recent)}</td></tr>
+          <tr><th scope="row">安定利益<br>（訪問平均）</th><td>${yen(t.past.average)}</td><td>${yen(t.recent.average)}</td></tr>
+        </tbody>
+      </table>
+      <div class="insightTrendChanges">
+        <span class="${up ? "insightTrendPositive" : "insightTrendNegative"}">成功率：${changeText(t.rateChange, "ポイント")}</span>
+        <span class="${up ? "insightTrendPositive" : "insightTrendNegative"}">安定利益：${changeText(Math.round(t.profitChange), "円")}</span>
+      </div>
+      <ul class="insightTrendReasons">${reason.map(r => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+      <div class="insightTrendDates">
+        <div>前の5回：${dateRange(t.past)}</div>
+        <div>直近5回：${dateRange(t.recent)}</div>
+        <div>判定可能な訪問を比較。利益は同じ爆益補正上限（${yen(e.cap)}）で計算。</div>
+      </div>
+    </div>
+  </details>`;
+}
+
+function renderStoreInsightBadges(e, storeId) {
   const badges = [
     e.jackpot ? `<span class="insightBadge insightJackpot">${e.jackpot}実績 · ${Math.round(e.maxProfit).toLocaleString()}円</span>` : "",
-    e.trend ? `<span class="insightBadge ${e.trend.includes("好調") ? "insightUp" : "insightDown"}">${e.trend}</span>` : "",
+    renderStoreTrendDetail(e, storeId),
     e.coverage >= .9 && !e.uncertainDays && e.streak >= 3 ? `<span class="insightBadge ${e.successfulStreak ? "insightUp" : "insightDown"}">${e.streak}回連続${e.successfulStreak ? "成功" : "未成功"}</span>` : ""
   ].filter(Boolean).join("");
   return badges ? `<div class="insightBadges">${badges}</div>` : "";
@@ -547,7 +588,7 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
         </button>
       </div>
 
-      ${renderStoreInsightBadges(evalData)}
+      ${renderStoreInsightBadges(evalData, s.id)}
       <div class="name">${escapeHtml(s.name)}</div>
       ${renderStoreInsightSummary(evalData)}
 
@@ -623,7 +664,7 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
         </button>
       </div>
 
-      ${renderStoreInsightBadges(evalData)}
+      ${renderStoreInsightBadges(evalData, s.id)}
       <div class="name">${escapeHtml(s.name)}</div>
       ${renderStoreInsightSummary(evalData, true)}
 
@@ -1200,9 +1241,17 @@ function render() {
   });
 
   if (signature !== lastListRenderSignature) {
+    // Preserve an expanded trend explanation when location or records refresh
+    // the list; never require a storage change just to open a badge.
+    const openTrendIds = new Set(Array.from(
+      wrap.querySelectorAll("details.insightTrendDetails[open]"), el => el.dataset.storeId
+    ));
     wrap.innerHTML = list.length
       ? list.map(s => renderStoreCard(s, s._idx)).join("")
       : `<div class="mini">${nearbyMode ? "近くの店舗は見つかりませんでした。" : "該当する店舗がありません。"}</div>`;
+    wrap.querySelectorAll("details.insightTrendDetails").forEach(el => {
+      if (openTrendIds.has(el.dataset.storeId)) el.open = true;
+    });
     lastListRenderSignature = signature;
   }
 
@@ -1237,7 +1286,7 @@ const helpData = [
   { title: "🚀 はじめての方｜基本の5ステップ", content: "<ol><li><b>店舗を登録</b>：店舗名・都道府県・住所・GoogleマップURLを入力。</li><li><b>行く店舗を選ぶ</b>：店舗カードの「今日行く」をチェック。</li><li><b>店舗を訪問</b>：入店・退店を記録し、必要に応じて「訪問＋」を利用。</li><li><b>仕入れを記録</b>：「個数＋」から個数・カテゴリ・見込み利益を登録。</li><li><b>振り返る</b>：レポートのカレンダーや店舗分析・AI分析を見る。</li></ol><p class=\"guideTip\">最初からすべての機能を使う必要はありません。まずは「店舗登録→訪問→個数＋」から始めましょう。</p>" },
   { title: "🏪 店舗登録と設定", content: "<p><b>店舗追加</b>から店舗名・都道府県・住所・GoogleマップURLを入力します。住所だけでも登録できますが、地図やナビを使うなら位置情報の取得状態を確認しましょう。</p><p>登録後は<b>「設定」</b>から営業時間・定休日・メモなどを管理できます。座標がない店舗は地図に表示されない場合があるため、住所・URLを確認し、必要に応じて「座標一括再取得」を試してください。</p><p class=\"guideTip\">GoogleマップURLは店舗の場所を開いて共有したリンクを利用すると便利です。</p>" },
   { title: "🏷️ 店舗カードの見方", content: "<p>店舗カードには、都道府県・距離・MAP情報・営業時間・定休日・営業状況・最終訪問・補充頻度などが表示されます（設定や取得状況によって一部は非表示）。</p><ul><li><b>営業中／開店前／まもなく閉店／閉店済み／定休日</b>：登録した営業時間や定休日に基づく目安。</li><li><b>MAPあり／座標あり</b>：地図や位置情報を使えるかの目安。</li><li><b>補充頻度</b>：過去の記録から次に訪問する時期を考える参考。</li><li><b>ミニメモ</b>：狙う商品や注意点を残せます。</li></ul><p class=\"guideTip\">営業時間は店舗側の急な変更まで保証するものではありません。遠征前には公式情報も確認しましょう。</p>" },
-  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">安定利益は仕入れなし（0円）を含む訪問利益の補正平均です。利益が出た訪問のうち最高額1回を除いた中央値の3倍（最低30,000円）を補正上限とし、上限を超えた利益だけ評価用に抑えます。ほかに利益が出た訪問がない場合は上限30,000円です。実際の累計利益・期待値・爆益記録は変更しません。安定評価は成功率30点・安定利益30点・ばらつき15点・直近5回15点・連続未成功10点で算出します。ばらつきは利益が出た訪問の補正後の利益で判定し、繰り返し利益が取れる店舗を優先します。3回未満または判定できる訪問が70%未満は評価保留。過去の同日複数訪問で利益を区別できない記録は評価対象外です。「安定優良順」「爆益実績順」で並べ替えられます。</p>" },
+  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">安定利益は仕入れなし（0円）を含む訪問利益の補正平均です。利益が出た訪問のうち最高額1回を除いた中央値の3倍（最低30,000円）を補正上限とし、上限を超えた利益だけ評価用に抑えます。ほかに利益が出た訪問がない場合は上限30,000円です。実際の累計利益・期待値・爆益記録は変更しません。安定評価は成功率30点・安定利益30点・ばらつき15点・直近5回15点・連続未成功10点で算出します。ばらつきは利益が出た訪問の補正後の利益で判定し、繰り返し利益が取れる店舗を優先します。ランクの点数はSS80点以上、S65点以上、A50点以上、B35点以上、C20点以上、D19点以下。上位ランクにはSS：成功率70%以上・安定利益8,000円以上・判定可能な訪問10回以上、S：成功率55%以上・安定利益5,000円以上、A：成功率40%以上・安定利益3,000円以上が必要です。暫定評価や単発の利益実績では上位ランクにならないよう制限します。好調・不調バッジをタップすると、判定可能な直近5回とその前の5回の成功率・安定利益・判定理由を確認できます。3回未満または判定できる訪問が70%未満は評価保留。過去の同日複数訪問で利益を区別できない記録は評価対象外です。「安定優良順」「爆益実績順」で並べ替えられます。</p>" },
   { title: "👣 訪問＋・入店・退店の使い分け", content: "<p><b>「訪問＋」</b>は訪問回数などの実績を記録する操作です。<b>入店・退店</b>は実際の滞在時間を計測する操作です。役割が異なるので、店舗カードの表示に沿って使ってください。</p><ol><li>入店時に入店記録を開始。</li><li>退店時に退店を記録し、滞在時間を確定。</li><li>仕入れできたら「個数＋」で内容を登録。</li></ol><p>入店・退店時刻は記録され、レポートで店舗別の滞在履歴を確認できます。短いテスト滞在も履歴に残るため、実績分析に混ぜないよう注意しましょう。</p>" },
   { title: "🛒 個数＋・カテゴリ・見込み利益", content: "<p>「個数＋」では<b>合計個数・カテゴリごとの個数・見込み利益</b>をまとめて入力します。</p><p><b>例：</b>ベビー用品1個、家電2個、合計3個、見込み利益5,000円。</p><p>よく使うカテゴリは履歴から選択でき、新しいカテゴリも追加できます。利益の金額ボタンは押した分だけ加算されるため、登録前に合計を確認しましょう。</p><p class=\"guideTip\">合計個数とカテゴリ別の個数が一致しているか確認してください。見込み利益は販売前の予測であり、売上確定額ではありません。</p>" },
   { title: "⏱️ 仕入れと入退店の自動紐付け", content: "<p>入退店記録と仕入れを<b>訪問単位</b>で結び付け、時間効率を分析する仕組みです。</p><ul><li><b>入店中</b>の「個数＋」：現在の訪問に紐付け。</li><li><b>退店後15分以内</b>の「個数＋」：同じ店舗の直前の訪問に自動紐付け。</li><li><b>15分を超えた場合</b>：対象の訪問を選択して紐付け。</li><li><b>再入店</b>：新しい訪問として扱います。</li></ul><p>過去の記録は日時が近くても、確定できないものを勝手に利益時給へ加算しません。「照合候補」は確認用であり、確定済みの紐付けとは異なります。</p>" },
