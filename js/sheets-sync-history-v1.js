@@ -416,6 +416,25 @@ window.sedoriSheetsSync = (() => {
     return next;
   }
 
+  // A source-backed sale date may be corrected on the sheet. Only update
+  // the same previously imported record: never infer dates from tab names,
+  // overwrite a locally edited sale, or match different products by month.
+  function canSyncImportedSaleDate(current, row, workbook, currentDay = today()) {
+    const source = current?.sheetSaleSource, prior = source?.values?.sale;
+    const before = current?.sale, incoming = row.sale;
+    if (!before || !incoming || !prior || source.book !== workbook) return false;
+    const explicitId = Boolean(row.externalId && row.externalId === current.id);
+    const sameRow = source.row === row.rowKey && source.tab === row.sheet;
+    return (explicitId || sameRow) &&
+      titleKey(current.name) === titleKey(row.name) &&
+      before.date === prior.date && before.price === prior.price &&
+      before.price === incoming.price && before.date !== incoming.date &&
+      (!before.platform || before.platform === incoming.platform) &&
+      date(incoming.date) === incoming.date && incoming.date <= currentDay &&
+      (!current.date || incoming.date >= current.date) &&
+      (!row.date || incoming.date >= row.date);
+  }
+
   async function saveHistoricalSales(rows, workbook, includeInventory = false) {
     const signature = p => p.sale ? JSON.stringify([titleKey(p.name),p.sale.date,p.sale.price]) : '';
     const nameKey = titleKey;
@@ -443,7 +462,7 @@ window.sedoriSheetsSync = (() => {
         index(sales,signature(row),row);
         index(names,nameKey(row.name),row);
       }
-      let added = 0, updated = 0, skipped = 0;
+      let added = 0, updated = 0, skipped = 0, correctedDates = 0;
       const issues = [];
       for (const row of rows) {
         const {externalId,sheet,rowKey:position,costOnly,...data}=row;
@@ -457,7 +476,26 @@ window.sedoriSheetsSync = (() => {
         const fallback=includeInventory && names.get(nameKey(data.name))?.length===1 && byName.length===1 &&
           !local.get(byName[0]).sale && !local.get(byName[0]).sheetSaleSource ? byName : [];
         const linkedId=externalId && local.has(externalId) ? externalId : null;
-        const choices=linkedId?[linkedId]:bySource.length?bySource:bySignature.length?bySignature:byPosition.length?byPosition:fallback;
+        // A date change also changes the historical sale signature. Prefer a
+        // verified prior source row for this case rather than creating another
+        // sale or attaching the row to a separately imported historical sale.
+        const dateCandidates = includeInventory && !costOnly
+          ? [...new Set([...(linkedId ? [linkedId] : []), ...bySource, ...byPosition])]
+            .filter(id => canSyncImportedSaleDate(local.get(id), row, workbook))
+          : [];
+        if (dateCandidates.length > 1 ||
+            (dateCandidates.length === 1 && (
+              (linkedId && linkedId !== dateCandidates[0]) ||
+              bySignature.some(id => id !== dateCandidates[0]) ||
+              bySource.some(id => id !== dateCandidates[0]) ||
+              byPosition.some(id => id !== dateCandidates[0])
+            ))) {
+          issues.push(sheet+'／'+data.name+'（販売日修正先に別の商品記録があります。重複防止のため要確認）');
+          skipped++;
+          continue;
+        }
+        const choices=dateCandidates.length ? dateCandidates :
+          linkedId?[linkedId]:bySource.length?bySource:bySignature.length?bySignature:byPosition.length?byPosition:fallback;
         const current=choices.length===1?local.get(choices[0]):null;
         const ambiguousPosition=!linkedId && !bySource.length && !bySignature.length && byPosition.length &&
           names.get(nameKey(data.name)).length>1;
@@ -470,10 +508,11 @@ window.sedoriSheetsSync = (() => {
         }
         const prior=current?.sheetSaleSource?.values;
         const where = sheet+'／'+data.name;
-        const saleConflict = current?.sale && data.sale && signature(current)!==stamp
-          ? '登録済みの販売日または販売金額と異なります'
-          : current?.date && data.sale && current.date>data.sale.date
-            ? '販売日がアプリの仕入日より前' : '';
+        const dateCorrection = Boolean(current && dateCandidates.includes(current.id));
+        const saleConflict = current?.date && data.sale && current.date>data.sale.date
+          ? '販売日がアプリの仕入日より前'
+          : current?.sale && data.sale && signature(current)!==stamp && !dateCorrection
+            ? '登録済みの販売日または販売金額と異なります' : '';
         if (saleConflict) issues.push(where+'（'+saleConflict+'）');
         if (costOnly || saleConflict || (!includeInventory && current?.sale)) {
           const verifiedProduct = current && (linkedId || (!costOnly && !saleConflict && bySignature.includes(current.id)));
@@ -509,6 +548,19 @@ window.sedoriSheetsSync = (() => {
           next.sale=current?.sale
             ? syncSheetFields(current.sale,prior?.sale,data.sale,saleFields)
             : {...data.sale,previousStatus:initial.status==='出品中'?'出品中':'未出品'};
+          if (dateCorrection) {
+            next.sale.date = data.sale.date;
+            // Preserve the previous date for audit; retain the product ID,
+            // user-entered fields, photos and the original sale amount.
+            next.sheetSaleDateCorrection = {
+              previousDate: current.sale.date, correctedDate: data.sale.date,
+              correctedAt: new Date().toISOString()
+            };
+            if (current.sheetImportedSale?.date === current.sale.date) {
+              next.sheetImportedSale = {...current.sheetImportedSale,date:data.sale.date};
+            }
+            correctedDates++;
+          }
           next.status='販売済';
         }
         const values={...prior};
@@ -529,7 +581,7 @@ window.sedoriSheetsSync = (() => {
         local.set(id,next);
         if (current) updated++; else added++;
       }
-      return {added,updated,skipped,issues};
+      return {added,updated,skipped,correctedDates,issues};
     });
   }
 

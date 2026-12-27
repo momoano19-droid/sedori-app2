@@ -282,8 +282,21 @@ function saleCardDetails(product, sale, net) {
   return section;
 }
 
-function render(){const compact=$('salesLayout').value==='compact';const list=products.filter(p=>p.sale&&p.sale.date.startsWith($('month').value)).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0);
+function salesForMonth(rows, month, currentDay=today()) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return [];
+  return rows.filter(p=>{
+    const value=p.sale?.date;
+    if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        value.slice(0,7)!==month || value>currentDay) return false;
+    const instant=Date.parse(value);
+    return Number.isFinite(instant) && new Date(instant).toISOString().slice(0,10)===value;
+  }).sort((a,b)=>b.sale.date.localeCompare(a.sale.date));
+}
+function render(){const compact=$('salesLayout').value==='compact';
+if (!/^\d{4}-(0[1-9]|1[0-2])$/.test($('month').value)) $('month').value=today().slice(0,7);
 const month=$('month').value;
+const list=salesForMonth(products,month);
+const sum=fn=>list.reduce((a,p)=>a+fn(p,p.sale),0);
 const purchase=window.sedoriPurchaseDaily.build(products).month(month);
 $('stats').replaceChildren();
 for(const [k,v] of [['売上',yen(sum((p,s)=>s.price))],['販売数',list.length+'点'],['月間仕入金額',yen(purchase.amount)],['販売手数料',yen(sum((p,s)=>s.fee??0))],['送料・梱包費',yen(sum((p,s)=>(s.shipping??0)+(s.packing??0)))]]){

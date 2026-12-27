@@ -384,7 +384,7 @@
     issues.push(...incoming.issues,...intake.issues);
     const at=new Date().toISOString();
     localStorage.setItem(checkpointKey(),JSON.stringify({at,rows:[...history],listedRows}));
-    report('last',new Date(at).toLocaleString('ja-JP')+'　管理表からの商品追加 '+intake.added+'件 ／ 更新 '+intake.updated+'件 ／ 出品行の追加 '+added+'件 ／ 未出品に戻した商品 '+lifecycle.resetIds.length+'件 ／ 管理表の削除処理 '+lifecycle.dropped.length+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
+    report('last',new Date(at).toLocaleString('ja-JP')+'　管理表からの商品追加 '+intake.added+'件 ／ 更新 '+intake.updated+'件 ／ 販売日修正 '+(intake.correctedDates || 0)+'件 ／ 出品行の追加 '+added+'件 ／ 未出品に戻した商品 '+lifecycle.resetIds.length+'件 ／ 管理表の削除処理 '+lifecycle.dropped.length+'件 ／ 仕入 '+written+'件 ／ 販売（シートへ） '+exportedSales+'件 ／ 販売（アプリへ） '+applied.filter(Boolean).length+'件 ／ 出品ID（シートへ） '+exportedIds+'欄 ／ 出品ID（アプリへ） '+importedIds+'欄 ／ 新規紐付け '+checked.checks.length+'件 ／ 要確認 '+issues.length+'件');
     $('issues').replaceChildren(...issues.map(issue=>{const item=document.createElement('li');item.textContent=issue;return item;}));
   }
 

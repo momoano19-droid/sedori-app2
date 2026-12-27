@@ -64,7 +64,7 @@ window.startSedoriSaleImport = (refresh, idle) => {
       if (result.added || result.updated) await refresh();
       const held = pending.issues.length + result.issues.length;
       if (result.added || result.updated || held) {
-        report('管理表から追加 ' + result.added + '件 ／ 更新 ' + result.updated + '件 ／ 要確認 ' + held + '件');
+        report('管理表から追加 ' + result.added + '件 ／ 更新 ' + result.updated + '件 ／ 販売日修正 ' + (result.correctedDates || 0) + '件 ／ 要確認 ' + held + '件');
       } else if (status.querySelector('a')) report('');
     } catch (error) {
       if (error.status === 401) {
