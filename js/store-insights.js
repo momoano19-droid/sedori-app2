@@ -244,7 +244,7 @@
   }
 
   const ranks = [
-    [80, "SS", "最優先店舗", "eval-ss"], [65, "S", "安定優良店舗", "eval-s"],
+    [80, "SS", "最優先店舗", "eval-ss"], [60, "S", "安定優良店舗", "eval-s"],
     [50, "A", "行くべき店舗", "eval-a"], [35, "B", "立ち寄り推奨", "eval-mid"],
     [20, "C", "優先度低め", "eval-c"], [0, "D", "スキップ推奨", "eval-bad"]
   ];
@@ -321,16 +321,45 @@
       recent: 7.5 * recentRate + 7.5 * clamp((recentAverage || 0) / 10000),
       streak: n && !history.uncertainDays ? 10 * (last.success ? 1 : clamp(1 - streak / 5)) : 0
     };
-    let score = Math.round(Object.values(points).reduce((a, b) => a + b, 0));
-    // Relax the upper-tier eligibility thresholds, but still require both
-    // repeatable success and adjusted profit; preserve the previous rank caps
-    // for provisional data and a single profitable / jackpot visit.
-    if (stable < 3000 || successRate < 0.4) score = Math.min(score, 49);
-    if (stable < 5000 || successRate < 0.55) score = Math.min(score, 64);
-    if (stable < 8000 || successRate < 0.7 || n < 10) score = Math.min(score, 79);
-    if (provisional) score = Math.min(score, 64);
-    if (positiveCount < 2) score = Math.min(score, 34);
-    if (positiveCount === 1 && adjustedCount > 0 && successRate < 0.3) score = Math.min(score, 19);
+    const rawScore = Math.round(Object.values(points).reduce((a, b) => a + b, 0));
+    // Collect the exact eligibility restrictions used to compute the score,
+    // not an independent UI-only estimate. Caps follow the rank thresholds.
+    const limits = [];
+    const addLimit = (max, label, reasons) => {
+      const missing = reasons.filter(Boolean);
+      if (missing.length) limits.push({ max, label, reasons: missing });
+    };
+    addLimit(49, "Aランクの条件未達", [
+      stable < 3000 ? "安定利益3,000円未満" : "",
+      successRate < 0.4 ? "成功率40%未満" : ""
+    ]);
+    addLimit(59, "Sランクの条件未達", [
+      stable < 5000 ? "安定利益5,000円未満" : "",
+      successRate < 0.55 ? "成功率55%未満" : ""
+    ]);
+    addLimit(79, "SSランクの条件未達", [
+      stable < 8000 ? "安定利益8,000円未満" : "",
+      successRate < 0.7 ? "成功率70%未満" : "",
+      n < 10 ? "判定可能な訪問10回未満" : ""
+    ]);
+    if (provisional) addLimit(59, "暫定評価", [
+      n < 5 ? "判定可能な訪問5回未満" : "",
+      coverage < 0.9 ? "判定できる訪問が90%未満" : "",
+      history.uncertainDays > 0 ? "訪問別に区別できない記録あり" : ""
+    ]);
+    if (positiveCount < 2) addLimit(34, "利益実績が少ない", [
+      "利益が出た訪問が2回未満"
+    ]);
+    if (positiveCount === 1 && adjustedCount > 0 && successRate < 0.3) addLimit(19, "単発の爆益を制限", [
+      "利益が出た訪問が1回だけ", "爆益補正あり", "成功率30%未満"
+    ]);
+    const scoreCap = Math.min(100, ...limits.map(l => l.max));
+    const score = Math.min(rawScore, scoreCap);
+    const scoreLimits = limits.filter(l => l.max === scoreCap);
+    const holdReasons = [
+      n < 3 ? "判定可能な訪問が3回未満" : "",
+      coverage < 0.7 ? "判定できる訪問が全訪問の70%未満" : ""
+    ].filter(Boolean);
     const rank = reliable ? ranks.find(([min]) => score >= min) : null;
     const boom = events.filter(e => e.profit >= 50000);
     const high = events.filter(e => e.profit >= 30000);
@@ -342,7 +371,7 @@
     return {
       ...history, stable, successRate, recentAverage, recentRate, dispersion, cap, adjustedCount, positiveCount, streak,
       successfulStreak: !!last?.success, coverage, reliable, provisional,
-      score: reliable ? score : null, rank: rank?.[1] || "",
+      score: reliable ? score : null, rawScore, scoreCap, scoreLimits, holdReasons, rank: rank?.[1] || "",
       label: rank ? rank[1] + "｜" + rank[2] : "評価保留｜データ不足",
       class: rank?.[3] || "eval-new", points, maxProfit, jackpot,
       boomCount: boom.length, highCount: high.length,

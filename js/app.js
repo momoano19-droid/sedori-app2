@@ -544,13 +544,54 @@ function renderStoreInsightBadges(e, storeId) {
   return badges ? `<div class="insightBadges">${badges}</div>` : "";
 }
 
-function renderStoreInsightSummary(e, detail = false) {
+function renderStoreScoreDetail(e, storeId, confidence) {
+  const yen = value => value === null ? "—" : Math.round(value).toLocaleString("ja-JP") + "円";
+  const pct = value => (value * 100).toFixed(1) + "%";
+  const n = e.events.length;
+  const recentCount = Math.min(5, n);
+  const scoreText = e.score === null ? "評価保留" : e.score + "点";
+  const scoreValue = value => Number(value).toFixed(1);
+  const held = e.score === null;
+  const rowData = [
+    ["成功率", "判定できた訪問の成功率 " + pct(e.successRate), e.points.success, 30],
+    ["安定利益", "訪問あたりの補正平均 " + yen(e.stable), e.points.typical, 30],
+    ["利益の安定性", "利益が出た訪問 " + e.positiveCount + "回・平均偏差 " + yen(e.dispersion), e.points.consistency, 15],
+    ["直近5回の実績", "直近" + recentCount + "回：成功率 " + pct(e.recentRate) + "・補正平均 " + yen(e.recentAverage), e.points.recent, 15],
+    ["連続未成功", e.uncertainDays ? "訪問別に区別できない記録があるため加点なし" :
+      !n ? "判定履歴なし" : e.successfulStreak ? e.streak + "回連続成功" : e.streak + "回連続未成功", e.points.streak, 10]
+  ];
+  const reasons = (e.scoreLimits || []).map(l => `<li>${escapeHtml(l.label)}：${escapeHtml(l.reasons.join("・"))}</li>`).join("");
+  return `<details class="insightScoreDetails" data-store-id="${escapeHtml(storeId)}">
+    <summary title="タップして評価点数の内訳を確認"><span class="insightScoreNumber">${scoreText}</span>${held ? "" : `<span class="insightScoreConfidence"> · ${escapeHtml(confidence)}</span>`}</summary>
+    <div class="insightScorePanel">
+      <strong class="insightScoreHeading">店舗評価の内訳</strong>
+      ${held ? `<div class="insightScoreHold">評価に必要な履歴が不足しています。</div>
+        <ul class="insightScoreReasons">${(e.holdReasons || []).map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+        <div class="insightScoreNote">判定履歴：${n}/${e.recordedVisits}訪問</div>` :
+        `<div class="insightScoreRows">
+          ${rowData.map(([name, note, points, max]) => `<div class="insightScoreRow">
+            <div class="insightScoreItem"><span>${escapeHtml(name)}</span><small>${escapeHtml(note)}</small></div>
+            <span class="insightScoreValue">${scoreValue(points)} <small>/ ${max}点</small></span>
+          </div>`).join("")}
+        </div>
+        <div class="insightScoreTotal"><span>5項目の合計（四捨五入）</span><span>${e.rawScore}点</span></div>
+        ${e.scoreCap < 100 ? `<div class="insightScoreLimit">
+          <div class="insightScoreLimitTitle">評価上限：${e.scoreCap}点 ${e.rawScore > e.score ? `（−${e.rawScore - e.score}点調整）` : "（今回の減点なし）"}</div>
+          <ul class="insightScoreReasons">${reasons}</ul>
+        </div>` : ""}
+        <div class="insightScoreFinal"><span>最終評価　${escapeHtml(e.rank)}</span><strong>${e.score}<small>/100点</small></strong></div>
+        <div class="insightScoreNote">各項目は小数第1位まで表示し、合計は元の数値から四捨五入しています。</div>`}
+    </div>
+  </details>`;
+}
+
+function renderStoreInsightSummary(e, detail = false, storeId = "") {
   const confidence = e.score === null ? "評価保留" : e.provisional ? "暫定評価" :
     e.events.length >= 10 && e.coverage >= .9 ? "信頼度：高" : "通常評価";
   const yen = v => v === null ? "—" : `${Math.round(v).toLocaleString()}円`;
   return `<div class="storeInsightSummary mini">
     <strong>安定利益：${yen(e.stable)}</strong>
-    <span>${e.score === null ? "" : e.score + "点 · "}${confidence}</span>
+    ${renderStoreScoreDetail(e, storeId, confidence)}
     <span>判定履歴 ${e.events.length}/${e.recordedVisits}訪問</span>
     ${detail && e.events.length ? `<span>直近${Math.min(5, e.events.length)}回の補正平均：${yen(e.recentAverage)} / 成功率：${(e.recentRate * 100).toFixed(0)}%</span>
       <span>利益のばらつき（利益が出た訪問の平均偏差）：${yen(e.dispersion)}</span>` : ""}
@@ -590,7 +631,7 @@ function renderCompactStoreCard(s, idx, m, dist, evalData, rateClass, expectedCl
 
       ${renderStoreInsightBadges(evalData, s.id)}
       <div class="name">${escapeHtml(s.name)}</div>
-      ${renderStoreInsightSummary(evalData)}
+      ${renderStoreInsightSummary(evalData, false, s.id)}
 
       <div class="mt8">
         ${compactBadges}
@@ -666,7 +707,7 @@ function renderDetailStoreCard(s, idx, m, dist, evalData, rateClass, expectedCla
 
       ${renderStoreInsightBadges(evalData, s.id)}
       <div class="name">${escapeHtml(s.name)}</div>
-      ${renderStoreInsightSummary(evalData, true)}
+      ${renderStoreInsightSummary(evalData, true, s.id)}
 
       <div class="mt8">
         <span class="badge">${escapeHtml(s.pref || "未設定")}</span>
@@ -1208,7 +1249,7 @@ function render() {
   const signature = JSON.stringify({
     ids: list.map(s => s.id),
     insightState: list.map(s => {
-      const { events, points, ...summary } = s._insight;
+      const { events, ...summary } = s._insight;
       return [s.id, summary, events.length, events.slice(-3).map(e => e.success), s.visits, s.buyDays, s.items, s.categoryCounts];
     }),
     activeStoreDwell: typeof loadActiveStoreDwell === "function" ? loadActiveStoreDwell() : null,
@@ -1243,15 +1284,16 @@ function render() {
   if (signature !== lastListRenderSignature) {
     // Preserve an expanded trend explanation when location or records refresh
     // the list; never require a storage change just to open a badge.
-    const openTrendIds = new Set(Array.from(
-      wrap.querySelectorAll("details.insightTrendDetails[open]"), el => el.dataset.storeId
-    ));
+    const panelSelectors = ["details.insightTrendDetails", "details.insightScoreDetails"];
+    const openPanels = panelSelectors.map(selector => new Set(Array.from(
+      wrap.querySelectorAll(selector + "[open]"), el => el.dataset.storeId
+    )));
     wrap.innerHTML = list.length
       ? list.map(s => renderStoreCard(s, s._idx)).join("")
       : `<div class="mini">${nearbyMode ? "近くの店舗は見つかりませんでした。" : "該当する店舗がありません。"}</div>`;
-    wrap.querySelectorAll("details.insightTrendDetails").forEach(el => {
-      if (openTrendIds.has(el.dataset.storeId)) el.open = true;
-    });
+    panelSelectors.forEach((selector, i) => wrap.querySelectorAll(selector).forEach(el => {
+      if (openPanels[i].has(el.dataset.storeId)) el.open = true;
+    }));
     lastListRenderSignature = signature;
   }
 
@@ -1286,7 +1328,7 @@ const helpData = [
   { title: "🚀 はじめての方｜基本の5ステップ", content: "<ol><li><b>店舗を登録</b>：店舗名・都道府県・住所・GoogleマップURLを入力。</li><li><b>行く店舗を選ぶ</b>：店舗カードの「今日行く」をチェック。</li><li><b>店舗を訪問</b>：入店・退店を記録し、必要に応じて「訪問＋」を利用。</li><li><b>仕入れを記録</b>：「個数＋」から個数・カテゴリ・見込み利益を登録。</li><li><b>振り返る</b>：レポートのカレンダーや店舗分析・AI分析を見る。</li></ol><p class=\"guideTip\">最初からすべての機能を使う必要はありません。まずは「店舗登録→訪問→個数＋」から始めましょう。</p>" },
   { title: "🏪 店舗登録と設定", content: "<p><b>店舗追加</b>から店舗名・都道府県・住所・GoogleマップURLを入力します。住所だけでも登録できますが、地図やナビを使うなら位置情報の取得状態を確認しましょう。</p><p>登録後は<b>「設定」</b>から営業時間・定休日・メモなどを管理できます。座標がない店舗は地図に表示されない場合があるため、住所・URLを確認し、必要に応じて「座標一括再取得」を試してください。</p><p class=\"guideTip\">GoogleマップURLは店舗の場所を開いて共有したリンクを利用すると便利です。</p>" },
   { title: "🏷️ 店舗カードの見方", content: "<p>店舗カードには、都道府県・距離・MAP情報・営業時間・定休日・営業状況・最終訪問・補充頻度などが表示されます（設定や取得状況によって一部は非表示）。</p><ul><li><b>営業中／開店前／まもなく閉店／閉店済み／定休日</b>：登録した営業時間や定休日に基づく目安。</li><li><b>MAPあり／座標あり</b>：地図や位置情報を使えるかの目安。</li><li><b>補充頻度</b>：過去の記録から次に訪問する時期を考える参考。</li><li><b>ミニメモ</b>：狙う商品や注意点を残せます。</li></ul><p class=\"guideTip\">営業時間は店舗側の急な変更まで保証するものではありません。遠征前には公式情報も確認しましょう。</p>" },
-  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">安定利益は仕入れなし（0円）を含む訪問利益の補正平均です。利益が出た訪問のうち最高額1回を除いた中央値の3倍（最低30,000円）を補正上限とし、上限を超えた利益だけ評価用に抑えます。ほかに利益が出た訪問がない場合は上限30,000円です。実際の累計利益・期待値・爆益記録は変更しません。安定評価は成功率30点・安定利益30点・ばらつき15点・直近5回15点・連続未成功10点で算出します。ばらつきは利益が出た訪問の補正後の利益で判定し、繰り返し利益が取れる店舗を優先します。ランクの点数はSS80点以上、S65点以上、A50点以上、B35点以上、C20点以上、D19点以下。上位ランクにはSS：成功率70%以上・安定利益8,000円以上・判定可能な訪問10回以上、S：成功率55%以上・安定利益5,000円以上、A：成功率40%以上・安定利益3,000円以上が必要です。暫定評価や単発の利益実績では上位ランクにならないよう制限します。好調・不調バッジをタップすると、判定可能な直近5回とその前の5回の成功率・安定利益・判定理由を確認できます。3回未満または判定できる訪問が70%未満は評価保留。過去の同日複数訪問で利益を区別できない記録は評価対象外です。「安定優良順」「爆益実績順」で並べ替えられます。</p>" },
+  { title: "📊 期待値・成功率・利益の読み方", content: "<p><b>期待値</b>：累計見込み利益 ÷ 訪問回数。1回の訪問で期待できる利益の参考値です。</p><p><b>成功率</b>：成功回数 ÷ 訪問回数 × 100。仕入れに成功した割合です。</p><p><b>累計利益</b>：その店舗で記録した見込み利益の合計。実際の販売確定利益とは異なります。</p><p><b>成功1回あたりの平均利益</b>：累計見込み利益 ÷ 成功回数。</p><p><b>例：</b>5回訪問・2回成功・見込み利益10,000円なら、期待値2,000円／回、成功率40%です。</p><p class=\"guideTip\">安定利益は仕入れなし（0円）を含む訪問利益の補正平均です。利益が出た訪問のうち最高額1回を除いた中央値の3倍（最低30,000円）を補正上限とし、上限を超えた利益だけ評価用に抑えます。ほかに利益が出た訪問がない場合は上限30,000円です。実際の累計利益・期待値・爆益記録は変更しません。安定評価は成功率30点・安定利益30点・ばらつき15点・直近5回15点・連続未成功10点で算出します。ばらつきは利益が出た訪問の補正後の利益で判定し、繰り返し利益が取れる店舗を優先します。ランクの点数はSS80点以上、S60点以上、A50点以上、B35点以上、C20点以上、D19点以下。上位ランクにはSS：成功率70%以上・安定利益8,000円以上・判定可能な訪問10回以上、S：成功率55%以上・安定利益5,000円以上、A：成功率40%以上・安定利益3,000円以上が必要です。暫定評価や単発の利益実績では上位ランクにならないよう制限します。点数をタップすると5つの評価項目の得点、合計、上限による調整、判定理由を確認できます。好調・不調バッジをタップすると、判定可能な直近5回とその前の5回の成功率・安定利益・判定理由を確認できます。3回未満または判定できる訪問が70%未満は評価保留。過去の同日複数訪問で利益を区別できない記録は評価対象外です。「安定優良順」「爆益実績順」で並べ替えられます。</p>" },
   { title: "👣 訪問＋・入店・退店の使い分け", content: "<p><b>「訪問＋」</b>は訪問回数などの実績を記録する操作です。<b>入店・退店</b>は実際の滞在時間を計測する操作です。役割が異なるので、店舗カードの表示に沿って使ってください。</p><ol><li>入店時に入店記録を開始。</li><li>退店時に退店を記録し、滞在時間を確定。</li><li>仕入れできたら「個数＋」で内容を登録。</li></ol><p>入店・退店時刻は記録され、レポートで店舗別の滞在履歴を確認できます。短いテスト滞在も履歴に残るため、実績分析に混ぜないよう注意しましょう。</p>" },
   { title: "🛒 個数＋・カテゴリ・見込み利益", content: "<p>「個数＋」では<b>合計個数・カテゴリごとの個数・見込み利益</b>をまとめて入力します。</p><p><b>例：</b>ベビー用品1個、家電2個、合計3個、見込み利益5,000円。</p><p>よく使うカテゴリは履歴から選択でき、新しいカテゴリも追加できます。利益の金額ボタンは押した分だけ加算されるため、登録前に合計を確認しましょう。</p><p class=\"guideTip\">合計個数とカテゴリ別の個数が一致しているか確認してください。見込み利益は販売前の予測であり、売上確定額ではありません。</p>" },
   { title: "⏱️ 仕入れと入退店の自動紐付け", content: "<p>入退店記録と仕入れを<b>訪問単位</b>で結び付け、時間効率を分析する仕組みです。</p><ul><li><b>入店中</b>の「個数＋」：現在の訪問に紐付け。</li><li><b>退店後15分以内</b>の「個数＋」：同じ店舗の直前の訪問に自動紐付け。</li><li><b>15分を超えた場合</b>：対象の訪問を選択して紐付け。</li><li><b>再入店</b>：新しい訪問として扱います。</li></ul><p>過去の記録は日時が近くても、確定できないものを勝手に利益時給へ加算しません。「照合候補」は確認用であり、確定済みの紐付けとは異なります。</p>" },
